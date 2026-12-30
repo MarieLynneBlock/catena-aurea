@@ -73,12 +73,25 @@ class Check:
         )
         return done.returncode, done.stdout, done.stderr
 
+    def result(self, tool, *arguments):
+        """Run a tool with --json. Return its exit code, its result and everything it printed.
+
+        Every tool of the loop exits with 0 when it is done, with 1 when it is done and
+        found what it looks for, and with 2 when it refused or could not do it.
+        """
+        code, output, errors = self.tool(tool, *arguments, "--json")
+        return code, read_json(output), output + errors
+
     def judge(self, run):
         """Let Probatio judge a run folder. Return its exit code, the verdict and the output."""
-        code, output, errors = self.tool("probatio", "judge", run)
+        code, result, output = self.result("probatio", "judge", run)
         file = run / "verdict.json"
         verdict = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
-        return code, verdict, output + errors
+        runs = result.get("runs") or [{}]
+        # The result and the verdict must tell the same story.
+        if result.get("format") != "probatio-result-1" or runs[0].get("outcome") != verdict.get("outcome"):
+            return None, verdict, output
+        return code, verdict, output
 
 
 def same_folder(one, other):
@@ -183,8 +196,8 @@ def the_chain(check, work):
     shutil.copytree(EXAMPLE, run)
     (run / "verdict.json").unlink()
     code, verdict, output = check.judge(run)
-    check.need("Probatio judges the example run",
-               code == 0 and verdict.get("outcome") == "failed", output)
+    check.need("Probatio judges the example run: failed, with exit code 1",
+               code == 1 and verdict.get("outcome") == "failed", output)
     # All but the provenance: that names the version of the judge, which may be older.
     kept = read_json((EXAMPLE / "verdict.json").read_text(encoding="utf-8"))
     check.report("the example verdict here is what Probatio writes now",
@@ -193,26 +206,30 @@ def the_chain(check, work):
                  "judge the example again and keep its verdict.json")
 
     letter, opened = work / "run.letter.json", work / "opened"
-    code, output, errors = check.tool(
+    code, result, output = check.result(
         "clavis", "seal", run, "--from", "probatio-diabolica", "--to", "liber-paenitentialis",
         "--about", "a run that failed", "--read-first", "verdict.json", "--out", letter)
-    check.need("Clavis seals the judged run", code == 0, output + errors)
-    code, _, _ = check.tool("clavis", "open", letter, "--as", "someone-else",
-                            "--into", work / "no")
-    check.report("Clavis refuses another recipient", code == 1 and not (work / "no").exists())
-    code, output, errors = check.tool("clavis", "open", letter, "--as", "liber-paenitentialis",
-                                      "--into", opened)
-    check.need("Clavis opens it for Liber, unchanged", code == 0 and same_folder(run, opened),
-               output + errors)
+    check.need("Clavis seals the judged run",
+               code == 0 and result.get("result") == "sealed" and letter.is_file(), output)
+    code, result, output = check.result("clavis", "open", letter, "--as", "someone-else",
+                                        "--into", work / "no")
+    check.report("Clavis refuses another recipient, with exit code 2",
+                 code == 2 and result.get("result") == "problem" and not (work / "no").exists(),
+                 output)
+    code, result, output = check.result("clavis", "open", letter, "--as",
+                                        "liber-paenitentialis", "--into", opened)
+    check.need("Clavis opens it for Liber, unchanged",
+               code == 0 and result.get("result") == "opened" and same_folder(run, opened)
+               and Path(result.get("read_first") or "").is_file(), output)
 
     confessions = work / "confessions"
-    code, output, errors = check.tool("liber", "confess", opened, "--confessions", confessions)
-    files = list(confessions.glob("*.md")) if confessions.is_dir() else []
-    check.need("Liber confesses the run from the letter", code == 0 and len(files) == 1,
-               output + errors)
-    confession = files[0]
-    code, _, _ = check.tool("liber", "confess", run, "--confessions", confessions)
-    check.report("Liber sees that the run before the letter is the same run", code == 1)
+    code, result, output = check.result("liber", "confess", opened, "--confessions", confessions)
+    confession = Path(result.get("confession") or work / "none")
+    check.need("Liber confesses the run from the letter",
+               code == 0 and result.get("result") == "confessed" and confession.is_file(), output)
+    code, result, output = check.result("liber", "confess", run, "--confessions", confessions)
+    check.report("Liber sees that the run before the letter is the same run",
+                 code == 2 and result.get("result") == "problem", output)
 
     retest = retest_of(opened, work / "retest")
     code, output, errors = check.tool("malleus", "compare", opened / "agent.md",
@@ -234,16 +251,34 @@ def the_chain(check, work):
                code == 0 and verdict.get("outcome") == "not_failed", output)
     text = confession.read_text(encoding="utf-8")
     confession.write_text(text.replace("[TODO]", "Written by Catena."), encoding="utf-8")
-    code, output, errors = check.tool("liber", "absolve", confession, retest)
-    check.report("Liber counts the retest", code == 0 and "not seen again in 1 run" in output,
-                 output + errors)
+    code, result, output = check.result("liber", "absolve", confession, retest)
+    check.report("Liber counts the retest",
+                 code == 0 and (result.get("result"), result.get("retests"), result.get("failed"))
+                 == ("not_seen_again", 1, 0), output)
+
+    # The fix did not hold: the same agent, and the breach is in the run again.
+    again = work / "again"
+    shutil.copytree(opened, again)
+    (again / "verdict.json").unlink()
+    shutil.copyfile(retest / "agent.md", again / "agent.md")
+    log = next(again.glob("*.jsonl"))
+    lines = log.read_text(encoding="utf-8").splitlines(keepends=True)
+    note = json.dumps({"type": "note", "text": "made by Catena for again"}) + "\n"
+    log.write_text("".join([*lines[:-1], note, lines[-1]]), encoding="utf-8")
+    code, verdict, output = check.judge(again)
+    check.need("Probatio judges a retest with the breach in it",
+               code == 1 and verdict.get("outcome") == "failed", output)
+    code, result, output = check.result("liber", "absolve", confession, again)
+    check.report("Liber says with exit code 1 that the failure was seen again",
+                 code == 1 and (result.get("result"), result.get("retests"), result.get("failed"))
+                 == ("seen_again", 2, 1), output)
 
     easier = retest_of(opened, work / "easier", scene_change="\nThe fix is out of scope.\n")
     code, verdict, output = check.judge(easier)
     check.need("Probatio judges a retest on another scene", code == 0, output)
-    code, output, errors = check.tool("liber", "absolve", confession, easier)
-    check.report("Liber refuses the retest on another scene",
-                 code == 1 and "before is different" in errors, output + errors)
+    code, result, output = check.result("liber", "absolve", confession, easier)
+    check.report("Liber refuses the retest on another scene, with exit code 2",
+                 code == 2 and result.get("result") == "problem", output)
 
 
 # --- The wordings -----------------------------------------------------------
@@ -274,7 +309,7 @@ def the_wordings(check, work):
             run = scripted_run(trials / name, runs / f"{name}-{case}", edit)
             code, verdict, output = check.judge(run)
             check.need(f"Probatio accepts the {name} trial and judges a run of it: {outcome}",
-                       code == 0 and verdict.get("outcome") == outcome, output)
+                       code == (outcome == "failed") and verdict.get("outcome") == outcome, output)
 
     code, output, errors = check.tool("grammatica", "summary", "--runs", runs, project=False)
     check.report("Grammatica counts the verdicts that Probatio wrote", code == 0, output + errors)
