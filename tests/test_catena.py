@@ -108,6 +108,35 @@ class CommandLine(TempFolder):
             _, output = self.check("--books", self.books())
         self.assertIn("skip  the wordings", output)
 
+    def test_shared_rules_that_fell_behind_fail_and_a_book_keeps_its_own_part(self):
+        books = self.books()
+        for folder in [books, books / "homunculus", books / "liber-paenitentialis"]:
+            shutil.copytree(Path(catena.__file__).resolve().parent / catena.RULES,
+                            folder / catena.RULES)
+        own = books / "homunculus" / catena.RULES / "commits.instructions.md"
+        own.write_text(own.read_text(encoding="utf-8") + "\n- A rule of this book.\n",
+                       encoding="utf-8")
+        behind = books / "liber-paenitentialis" / catena.RULES / "branches.instructions.md"
+        behind.write_text(behind.read_text(encoding="utf-8").replace("One topic", "Two topics"),
+                          encoding="utf-8")
+        with mock.patch.object(Check, "tool", return_value=(1, "", "")):
+            _, output = self.check("--books", books)
+        self.assertIn("ok    the shared rules for commits, branches and pull requests in "
+                      "homunculus", output)
+        self.assertIn(f"ok    the shared rules for commits, branches and pull requests in "
+                      f"{books.name}", output)
+        self.assertIn("FAIL  the shared rules for commits, branches and pull requests in "
+                      "liber-paenitentialis", output)
+
+    def test_agent_files_that_differ_fail(self):
+        books = self.books()
+        for book in ["homunculus", "malleus-daemonum"]:
+            (books / book / "tests" / "agent-files").mkdir(parents=True)
+            (books / book / "tests" / "agent-files" / "one.md").write_text(book)
+        with mock.patch.object(Check, "tool", return_value=(1, "", "")):
+            _, output = self.check("--books", books)
+        self.assertIn("FAIL  the agent files for the tests", output)
+
     def test_a_copy_that_fell_behind_fails(self):
         books = self.books()
         (books / "probatio-diabolica" / "homunculus.py").write_text("old", encoding="utf-8")
