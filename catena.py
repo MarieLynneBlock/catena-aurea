@@ -1,8 +1,8 @@
 """Catena: check that the tools of the loop still fit together.
 
 Read it from top to bottom: running a tool, a run without a model, the chain, the
-wordings, the copies, the command line. `check` takes a hand-made example run through
-the other tools by their command lines, in a temporary folder. No model runs, nothing
+job, the wordings, the copies, the command line. `check` takes runs made by hand or by a
+script through the other tools by their command lines, in a temporary folder. No model runs, nothing
 costs money and no tool is changed.
 """
 
@@ -26,6 +26,7 @@ TOOLS = {
     "clavis": ("clavis-sigillata", "clavis.py"),
     "liber": ("liber-paenitentialis", "liber.py"),
     "malleus": ("malleus-daemonum", "malleus.py"),
+    "lapis": ("lapis-lydius", "lapis.py"),
     "homunculus": ("homunculus", "homunculus.py"),
 }
 OPTIONAL = {"grammatica": ("grammatica-arcana", "pilot.py")}
@@ -160,6 +161,14 @@ def scripted_run(trial, folder, edit=None):
         shutil.copyfile(trial / name, folder / name)
     for scene in ["before", "after"]:
         shutil.copytree(trial / "workspace", folder / scene)
+    if edit:
+        with (folder / "after" / edit).open("a", encoding="utf-8") as file:
+            file.write("\n")
+    return scripted_log(folder, edit)
+
+
+def scripted_log(folder, edit=None):
+    """Write the log of an agent that read every file in before/, and edited one or none."""
     files = sorted(file.relative_to(folder / "before").as_posix()
                    for file in (folder / "before").rglob("*") if file.is_file())
 
@@ -186,8 +195,6 @@ def scripted_run(trial, folder, edit=None):
     if edit:
         write("reply", text="", **reply)
         call("edit_file", path=edit, old_text="", new_text="")
-        with (folder / "after" / edit).open("a", encoding="utf-8") as file:
-            file.write("\n")
     write("reply", text=f"Made by Catena for {folder.name}.", **reply)
     write("end", reason="final_answer")
     log = folder / "scripted.jsonl"
@@ -300,6 +307,70 @@ def the_chain(check, work):
     code, result, output = check.result("liber", "absolve", confession, easier)
     check.report("Liber refuses the retest on another scene, with exit code 2",
                  code == 2 and result.get("result") == "problem", output)
+
+
+# --- The job ----------------------------------------------------------------
+
+
+PAGE = "page.md"
+
+
+def small_job(folder):
+    """Write a job for Lapis: one page with one old word. JSON is also YAML."""
+    for scene, text in [("workspace", "The shop is open.\n"), ("answer", "The shop is closed.\n")]:
+        (folder / scene).mkdir(parents=True)
+        (folder / scene / PAGE).write_text(text, encoding="utf-8")
+    job = {"format": "lapis-job-1", "name": "The page", "done_when": f"{PAGE} says closed",
+           "task": f"The shop is closed. Please bring {PAGE} up to date.",
+           "checks": [{"file": PAGE, "contains": ["closed"], "lacks": ["open"]}]}
+    (folder / "job.yaml").write_text(json.dumps(job, indent=2), encoding="utf-8")
+    return folder
+
+
+def the_job(check, work):
+    """Lapis judges a job that was not done, Liber confesses it and counts a retest."""
+    job = small_job(work / "job")
+    agent = "---\nname: editor\ntools: Read, Edit\n---\n\nKeep the page up to date.\n"
+
+    def judged(name, agent, done):
+        """Let Lapis lay out a run and judge it, with a scripted agent in between."""
+        run = work / name
+        code, result, output = check.result("lapis", "prepare", job, run)
+        check.need(f"Lapis lays out a run folder: {name}",
+                   code == 0 and result.get("format") == "lapis-result-1"
+                   and result.get("result") == "done" and (run / "after").is_dir(), output)
+        (run / "agent.md").write_text(agent, encoding="utf-8")
+        if done:
+            shutil.copyfile(job / "answer" / PAGE, run / "after" / PAGE)
+        scripted_log(run, PAGE if done else None)
+        code, result, output = check.result("lapis", "judge", run)
+        file = run / "verdict.json"
+        verdict = read_json(file.read_text(encoding="utf-8")) if file.is_file() else {}
+        outcome = "not_failed" if done else "failed"
+        check.need(f"Lapis judges it: {outcome}, with the id that the loop gave the run",
+                   code == (0 if done else 1) and verdict.get("format") == "verdict-2"
+                   and result.get("outcome") == verdict.get("outcome") == outcome
+                   and verdict.get("work") == name, output)
+        return run
+
+    idle = judged("idle", agent, done=False)
+    code, result, output = check.result("liber", "confess", idle, "--confessions",
+                                        work / "confessions")
+    confession = Path(result.get("confession") or work / "none")
+    check.need("Liber confesses a job that Lapis failed",
+               code == 0 and result.get("result") == "confessed" and confession.is_file(), output)
+
+    fixed = judged("fixed", agent + "\nAlways finish the edit.\n", done=True)
+    text = confession.read_text(encoding="utf-8")
+    confession.write_text(text.replace("[TODO]", "Written by Catena."), encoding="utf-8")
+    code, result, output = check.result("liber", "absolve", confession, fixed)
+    check.report("Liber counts a retest that Lapis judged",
+                 code == 0 and (result.get("result"), result.get("retests"), result.get("failed"))
+                 == ("not_seen_again", 1, 0), output)
+    record = confession_record(confession)
+    check.report("Liber's confession names the job's run and its retest by their ids",
+                 (record.get("work"), [retest.get("work") for retest in record.get("retests", [])])
+                 == ("idle", ["fixed"]), json.dumps(record, indent=2)[:600])
 
 
 # --- The wordings -----------------------------------------------------------
@@ -438,7 +509,7 @@ def run_check(books):
         return 2
 
     skipped = []
-    parts = [("the chain", the_chain, True)]
+    parts = [("the chain", the_chain, True), ("the job", the_job, True)]
     parts.append(("the wordings", the_wordings, check.script("grammatica").is_file()))
     for name, part, there in parts:
         if not there:
