@@ -1,4 +1,4 @@
-# Catena Aurea
+# ![Catena Aurea. Only as strong as its weakest link.](.github/assets/banner.svg)
 
 *Catena aurea*, "the golden chain". The tools of the loop are separate books, and none
 of them may depend on another. Catena is the one place that knows them all. It runs
