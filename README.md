@@ -74,8 +74,8 @@ every push and pull request here, once a day, and whenever another book calls it
 book calls it from a workflow of its own, and is then checked at the commit of its pull
 request against the `main` of the others.
 
-[TODO] This workflow has not run yet: Catena has no repository on GitHub.
-`grammatica-arcana` is private, so the wordings are skipped there.
+`grammatica-arcana` is private, so the wordings are skipped there. They run when you
+run the check yourself with that book beside the others.
 
 ## Limits
 
