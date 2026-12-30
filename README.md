@@ -93,8 +93,7 @@ every push and pull request here, once a day, and whenever another book calls it
 book calls it from a workflow of its own, and is then checked at the commit of its pull
 request against the `main` of the others.
 
-`grammatica-arcana` is private, so the wordings are skipped there. They run when you
-run the check yourself with that book beside the others.
+`grammatica-arcana` is fetched there too, so the wordings are checked as well.
 
 ## Limits
 

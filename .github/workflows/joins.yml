@@ -54,6 +54,12 @@ jobs:
           repository: MarieLynneBlock/malleus-daemonum
           path: books/malleus-daemonum
           ref: ${{ github.repository == 'MarieLynneBlock/malleus-daemonum' && github.sha || 'main' }}
+      # Optional for Catena: with it, the wordings are checked too.
+      - uses: actions/checkout@v4
+        with:
+          repository: MarieLynneBlock/grammatica-arcana
+          path: books/grammatica-arcana
+          ref: ${{ github.repository == 'MarieLynneBlock/grammatica-arcana' && github.sha || 'main' }}
       # Not tools of the loop, but they hold copies of the shared rules too.
       - uses: actions/checkout@v4
         with:
