@@ -60,6 +60,11 @@ a broken join. Catena checks that:
   files has a shared part and, below a line that starts with `<!-- own:`, a part of its
   book.
 
+**The index.** Only if the index of the collection is there. Every book that the README
+links, and every folder beside the index with files in it, must be listed in `INDEX.md`
+as on the shelf or open. A book that was started while the index still calls it
+forbidden is then found at once.
+
 A step that the next ones need stops its part. The other parts still run.
 
 ## Which tools it knows
