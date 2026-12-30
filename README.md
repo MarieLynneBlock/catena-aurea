@@ -42,6 +42,7 @@ uv run -m unittest discover tests
 4. Malleus compares the agent with a fix, and finds trouble when the rule is dropped.
 5. Probatio judges a retest of the fix, and Liber counts it.
 6. Probatio judges a retest with the breach in it, and Liber says that the fix did not hold.
+   The confession then names the run and both retests by the ids that their logs gave them.
 7. Liber refuses a retest on another scene.
 
 **The wordings.** Only if `grammatica-arcana` is there: Grammatica prepares its trials,
@@ -59,7 +60,7 @@ A step that the next ones need stops its part. The other parts still run.
 |---|---|---|
 | Probatio | `probatio-diabolica` | `judge --json` with its `probatio-result-1` result, and the `verdict-2` fields of `verdict.json` |
 | Clavis | `clavis-sigillata` | `seal --json` and `open --json`, with their `clavis-result-1` result |
-| Liber | `liber-paenitentialis` | `confess --confessions --json` and `absolve --json`, with their `liber-result-1` result |
+| Liber | `liber-paenitentialis` | `confess --confessions --json` and `absolve --json`, with their `liber-result-1` result, and the record in a confession |
 | Malleus | `malleus-daemonum` | `compare --json`, and its `malleus-report-1` result |
 | Homunculus | `homunculus` | Only as the original of Probatio's copy |
 | Grammatica | `grammatica-arcana` | `prepare --trials` and `summary --runs`, which reads the `provenance` in Probatio's verdicts. Optional |
