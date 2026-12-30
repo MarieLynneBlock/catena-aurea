@@ -369,6 +369,44 @@ def the_copies(check):
                          f"copy the part above '{OWN}' from bibliotheca into each file")
 
 
+# --- The index --------------------------------------------------------------
+
+AT_WORK = ["On the shelf", "Open"]  # the headings in the index for books that are worked on
+
+
+def the_index(check):
+    """The index says which books are worked on. It must not fall behind what is there."""
+    root = next((folder for folder in [check.books, check.books / "bibliotheca"]
+                 if (folder / "INDEX.md").is_file() and (folder / "README.md").is_file()), None)
+    if root is None:
+        return False
+    at_work, heading = set(), ""
+    for line in (root / "INDEX.md").read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            heading = line[3:].strip()
+        elif heading in AT_WORK and line.startswith("| `"):
+            at_work.add(line.split("`")[1])
+    check.report("the index lists books that are on the shelf or open", bool(at_work),
+                 f"no rows under {' or '.join(AT_WORK)} in {root / 'INDEX.md'}")
+
+    # A book with a repository is a book that is worked on, whatever the index says.
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    linked = sorted({part.split(")")[0].strip("/").removesuffix(".git") for part in
+                     readme.split("](https://github.com/MarieLynneBlock/")[1:]})
+    missing = [book for book in linked if book not in at_work]
+    check.report("every book that the README links is on the shelf or open in the index",
+                 not missing, f"not there: {', '.join(missing)}")
+
+    # Beside the index, a folder with files in it is a book that was started.
+    if root == check.books:
+        started = sorted(folder.name for folder in root.iterdir() if folder.is_dir()
+                         and not folder.name.startswith(".") and any(folder.iterdir()))
+        missing = [book for book in started if book not in at_work]
+        check.report("every folder with files in it is on the shelf or open in the index",
+                     not missing, f"not there: {', '.join(missing)}")
+    return True
+
+
 RULES = Path(".github") / "instructions"
 OWN = "<!-- own:"  # below this line, a file belongs to its book
 
@@ -412,9 +450,12 @@ def run_check(books):
             except Stop:
                 print(f"      The other steps of {name} need this one, so they were not run.")
     the_copies(check)
+    if not the_index(check):
+        skipped.append("the index")
 
+    reasons = {"the wordings": "grammatica-arcana is not", "the index": "INDEX.md and README.md are not"}
     for name in skipped:
-        print(f"skip  {name}: grammatica-arcana is not in {check.books}")
+        print(f"skip  {name}: {reasons[name]} in {check.books}")
     if check.failures:
         print(f"\n{len(check.failures)} failed. The tools no longer fit together there.")
         return 1

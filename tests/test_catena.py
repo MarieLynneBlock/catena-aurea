@@ -137,6 +137,26 @@ class CommandLine(TempFolder):
             _, output = self.check("--books", books)
         self.assertIn("FAIL  the agent files for the tests", output)
 
+    def test_a_book_that_was_started_must_be_open_in_the_index(self):
+        books = self.books()
+        with mock.patch.object(Check, "tool", return_value=(1, "", "")):
+            self.assertIn("skip  the index", self.check("--books", books)[1])
+        link = "- [{0}](https://github.com/MarieLynneBlock/{0})\n"
+        (books / "README.md").write_text(link.format("homunculus") + link.format("new-book"))
+        rows = "".join(f"| `{folder}` | x |\n" for folder, _ in catena.TOOLS.values())
+        (books / "INDEX.md").write_text(
+            f"## Open\n\n{rows}\n## Forbidden\n\n| `new-book` | x |\n| `started` | x |\n")
+        (books / "started").mkdir()
+        (books / "started" / "notes.md").write_text("x")
+        (books / "reserved").mkdir()  # an empty folder is a reserved name
+        with mock.patch.object(Check, "tool", return_value=(1, "", "")):
+            _, output = self.check("--books", books)
+        self.assertIn("FAIL  every book that the README links", output)
+        self.assertIn("not there: new-book", output)
+        self.assertIn("FAIL  every folder with files in it", output)
+        self.assertIn("not there: started", output)
+        self.assertNotIn("reserved", output)
+
     def test_a_copy_that_fell_behind_fails(self):
         books = self.books()
         (books / "probatio-diabolica" / "homunculus.py").write_text("old", encoding="utf-8")
