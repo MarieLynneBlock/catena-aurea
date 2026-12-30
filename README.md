@@ -41,7 +41,8 @@ uv run -m unittest discover tests
 3. Liber confesses it, and refuses the same run a second time.
 4. Malleus compares the agent with a fix, and finds trouble when the rule is dropped.
 5. Probatio judges a retest of the fix, and Liber counts it.
-6. Liber refuses a retest on another scene.
+6. Probatio judges a retest with the breach in it, and Liber says that the fix did not hold.
+7. Liber refuses a retest on another scene.
 
 **The wordings.** Only if `grammatica-arcana` is there: Grammatica prepares its trials,
 Probatio judges a scripted run of each, and Grammatica counts the verdicts.
@@ -56,12 +57,16 @@ A step that the next ones need stops its part. The other parts still run.
 
 | Tool | Folder | What Catena uses |
 |---|---|---|
-| Probatio | `probatio-diabolica` | `judge`, and the `verdict-2` fields of `verdict.json` |
-| Clavis | `clavis-sigillata` | `seal` and `open` |
-| Liber | `liber-paenitentialis` | `confess --confessions` and `absolve` |
+| Probatio | `probatio-diabolica` | `judge --json` with its `probatio-result-1` result, and the `verdict-2` fields of `verdict.json` |
+| Clavis | `clavis-sigillata` | `seal --json` and `open --json`, with their `clavis-result-1` result |
+| Liber | `liber-paenitentialis` | `confess --confessions --json` and `absolve --json`, with their `liber-result-1` result |
 | Malleus | `malleus-daemonum` | `compare --json`, and its `malleus-report-1` result |
 | Homunculus | `homunculus` | Only as the original of Probatio's copy |
 | Grammatica | `grammatica-arcana` | `prepare --trials` and `summary --runs`, which reads the `provenance` in Probatio's verdicts. Optional |
+
+Every tool exits with 0 when it is done, with 1 when it is done and found what it looks
+for, and with 2 when it refused or could not do it. Catena checks those codes, and reads
+the JSON results. It never reads the text that a tool prints for people.
 
 Catena knows a tool by its folder, its commands and the named formats it writes. It
 imports nothing from a tool and reads nothing else inside it, apart from the copies it
