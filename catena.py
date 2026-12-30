@@ -351,6 +351,40 @@ def the_copies(check):
         check.report(f"the example run in {book} is the same as the one here",
                      theirs.is_dir() and same_folder(EXAMPLE, theirs))
 
+    # The agent files that every reader of agent files must read in the same way.
+    readers = [check.books / book / "tests" / "agent-files"
+               for book in ["homunculus", "malleus-daemonum"]]
+    check.report("the agent files for the tests are the same in Homunculus and Malleus",
+                 all(folder.is_dir() for folder in readers) and same_folder(*readers))
+
+    # The rules for commits, branches and pull requests: one shared part in every book.
+    here = Path(__file__).resolve().parent
+    mine = shared_rules(here)
+    folders = [check.books, *sorted(path for path in check.books.iterdir() if path.is_dir())]
+    for folder in folders:
+        if folder.resolve() != here and (folder / RULES / "commits.instructions.md").is_file():
+            check.report(f"the shared rules for commits, branches and pull requests in "
+                         f"{folder.name} are the same as here",
+                         mine is not None and shared_rules(folder) == mine,
+                         f"copy the part above '{OWN}' from bibliotheca into each file")
+
+
+RULES = Path(".github") / "instructions"
+OWN = "<!-- own:"  # below this line, a file belongs to its book
+
+
+def shared_rules(folder):
+    """Return the shared part of each of the three files, or None if one has none."""
+    parts = []
+    for name in ["commits", "branches", "pull-requests"]:
+        file = folder / RULES / f"{name}.instructions.md"
+        text = file.read_text(encoding="utf-8") if file.is_file() else ""
+        shared, marker, _ = text.partition(OWN)
+        if not marker:
+            return None
+        parts.append(shared)
+    return parts
+
 
 # --- The command line -------------------------------------------------------
 

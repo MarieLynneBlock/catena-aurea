@@ -48,9 +48,17 @@ uv run -m unittest discover tests
 **The wordings.** Only if `grammatica-arcana` is there: Grammatica prepares its trials,
 Probatio judges a scripted run of each, and Grammatica counts the verdicts.
 
-**The copies.** Books keep copies of each other's files. Catena checks that Probatio's
-`homunculus.py` is the same as the original, and that the example run in Clavis and in
-Liber is the same as the one here.
+**The copies.** Books keep copies of each other's files, and a copy that fell behind is
+a broken join. Catena checks that:
+
+- Probatio's `homunculus.py` is the same as the original;
+- the example run in Clavis and in Liber is the same as the one here;
+- the agent files for the tests, in `tests/agent-files`, are the same in Homunculus and
+  in Malleus, the two books that read agent files;
+- the shared part of the rules for commits, branches and pull requests is the same in
+  every book that is there, and in the folder of the books itself. Each of those three
+  files has a shared part and, below a line that starts with `<!-- own:`, a part of its
+  book.
 
 A step that the next ones need stops its part. The other parts still run.
 

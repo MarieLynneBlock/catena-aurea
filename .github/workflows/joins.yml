@@ -54,6 +54,17 @@ jobs:
           repository: MarieLynneBlock/malleus-daemonum
           path: books/malleus-daemonum
           ref: ${{ github.repository == 'MarieLynneBlock/malleus-daemonum' && github.sha || 'main' }}
+      # Not tools of the loop, but they hold copies of the shared rules too.
+      - uses: actions/checkout@v4
+        with:
+          repository: MarieLynneBlock/bibliotheca
+          path: books/bibliotheca
+          ref: ${{ github.repository == 'MarieLynneBlock/bibliotheca' && github.sha || 'main' }}
+      - uses: actions/checkout@v4
+        with:
+          repository: MarieLynneBlock/familiaris
+          path: books/familiaris
+          ref: ${{ github.repository == 'MarieLynneBlock/familiaris' && github.sha || 'main' }}
       - name: Install uv
         run: pipx install uv
       - name: Check the joins
