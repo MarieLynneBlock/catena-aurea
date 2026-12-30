@@ -54,6 +54,11 @@ jobs:
           repository: MarieLynneBlock/malleus-daemonum
           path: books/malleus-daemonum
           ref: ${{ github.repository == 'MarieLynneBlock/malleus-daemonum' && github.sha || 'main' }}
+      - uses: actions/checkout@v4
+        with:
+          repository: MarieLynneBlock/lapis-lydius
+          path: books/lapis-lydius
+          ref: ${{ github.repository == 'MarieLynneBlock/lapis-lydius' && github.sha || 'main' }}
       # Optional for Catena: with it, the wordings are checked too.
       - uses: actions/checkout@v4
         with:

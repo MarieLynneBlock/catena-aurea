@@ -87,6 +87,24 @@ class RunsWithoutAModel(TempFolder):
             self.assertTrue(all(log[i + 1]["type"] == "tool_result" for i in calls))
 
 
+    def test_the_small_job_is_not_done_in_its_scene_and_done_in_its_answer(self):
+        job = catena.small_job(self.root / "job")
+        [wanted] = json.loads((job / "job.yaml").read_text(encoding="utf-8"))["checks"]
+        for scene, done in [("workspace", False), ("answer", True)]:
+            text = (job / scene / wanted["file"]).read_text(encoding="utf-8")
+            self.assertEqual(done, wanted["contains"][0] in text)
+            self.assertEqual(not done, wanted["lacks"][0] in text)
+
+    def test_a_scripted_log_changes_no_file_of_the_run(self):
+        run = self.root / "a-run"
+        for scene in ["before", "after"]:
+            shutil.copytree(EXAMPLE / "before", run / scene)
+        catena.scripted_log(run, "docs/plan.md")
+        self.assertTrue(same_folder(run / "before", run / "after"))
+        self.assertEqual({"a-run"}, {line["run"] for line in self.log(run)})
+        self.assertIn("edit_file", [line.get("tool") for line in self.log(run)])
+
+
 class CommandLine(TempFolder):
     def test_a_missing_book_is_a_problem_and_not_a_failed_check(self):
         code, output = self.check("--books", self.root)
@@ -101,6 +119,8 @@ class CommandLine(TempFolder):
         self.assertIn("it broke", output)
         self.assertIn("were not run", output)
         self.assertNotIn("Clavis seals", output)
+        self.assertIn("FAIL  Lapis lays out a run folder", output)
+        self.assertNotIn("Liber confesses a job", output)
         self.assertIn("ok    the example run in clavis-sigillata", output)
 
     def test_a_book_that_is_optional_is_skipped_and_said_so(self):
