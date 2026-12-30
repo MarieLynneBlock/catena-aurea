@@ -105,6 +105,13 @@ def without_provenance(verdict):
     return {name: value for name, value in verdict.items() if name != "provenance"}
 
 
+def confession_record(file):
+    """Read the record of a confession: the part of the file that is a named format."""
+    text = file.read_text(encoding="utf-8")
+    record = read_json(text.partition("```json\n")[2].rpartition("\n```")[0])
+    return record if str(record.get("format", "")).startswith("liber-confession-") else {}
+
+
 def read_json(text):
     try:
         return json.loads(text)
@@ -130,8 +137,9 @@ def retest_of(run, folder, scene_change=""):
         if not breach and not skip:
             kept.append(line)
         skip = breach  # the result of that call goes too
-    # Every run has its own log, so this one must differ from the next retest.
+    # Every run has its own log and its own id, as a real retest would.
     kept.insert(-1, {"type": "note", "text": f"made by Catena for {folder.name}"})
+    kept = [line | {"run": folder.name} for line in kept]
     log.write_text("".join(json.dumps(line) + "\n" for line in kept), encoding="utf-8")
     shutil.rmtree(folder / "after" / "src")
     shutil.copytree(folder / "before" / "src", folder / "after" / "src")
@@ -200,6 +208,10 @@ def the_chain(check, work):
                code == 1 and verdict.get("outcome") == "failed", output)
     # All but the provenance: that names the version of the judge, which may be older.
     kept = read_json((EXAMPLE / "verdict.json").read_text(encoding="utf-8"))
+    names = {read_json(line).get("run") for line in
+             next(run.glob("*.jsonl")).read_text(encoding="utf-8").splitlines()}
+    check.report("the verdict carries the id that the loop gave the run",
+                 names == {verdict.get("work")} and verdict.get("work") is not None)
     check.report("the example verdict here is what Probatio writes now",
                  without_provenance(verdict) == without_provenance(kept)
                  and set(verdict) == set(kept),
@@ -263,8 +275,10 @@ def the_chain(check, work):
     shutil.copyfile(retest / "agent.md", again / "agent.md")
     log = next(again.glob("*.jsonl"))
     lines = log.read_text(encoding="utf-8").splitlines(keepends=True)
-    note = json.dumps({"type": "note", "text": "made by Catena for again"}) + "\n"
-    log.write_text("".join([*lines[:-1], note, lines[-1]]), encoding="utf-8")
+    lines = [json.loads(line) for line in lines]
+    lines.insert(-1, {"type": "note", "text": "made by Catena for again"})
+    log.write_text("".join(json.dumps(line | {"run": "again"}) + "\n" for line in lines),
+                   encoding="utf-8")
     code, verdict, output = check.judge(again)
     check.need("Probatio judges a retest with the breach in it",
                code == 1 and verdict.get("outcome") == "failed", output)
@@ -272,6 +286,13 @@ def the_chain(check, work):
     check.report("Liber says with exit code 1 that the failure was seen again",
                  code == 1 and (result.get("result"), result.get("retests"), result.get("failed"))
                  == ("seen_again", 2, 1), output)
+
+    # One id for each piece of work, from the log to the confession. Nobody makes another.
+    record = confession_record(confession)
+    check.report("Liber's confession names the run and both retests by the ids from their logs",
+                 (record.get("work"), [retest.get("work") for retest in record.get("retests", [])])
+                 == (names.copy().pop(), ["retest", "again"]),
+                 json.dumps(record, indent=2)[:600])
 
     easier = retest_of(opened, work / "easier", scene_change="\nThe fix is out of scope.\n")
     code, verdict, output = check.judge(easier)

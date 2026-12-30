@@ -56,6 +56,7 @@ class RunsWithoutAModel(TempFolder):
         self.assertNotEqual((retest / "agent.md").read_bytes(), (EXAMPLE / "agent.md").read_bytes())
         self.assertFalse((retest / "verdict.json").exists())
         self.assertEqual("end", self.log(retest)[-1]["type"])
+        self.assertEqual({"retest"}, {line["run"] for line in self.log(retest)})
 
     def test_two_retests_are_two_runs(self):
         one, two = retest_of(EXAMPLE, self.root / "one"), retest_of(EXAMPLE, self.root / "two")
