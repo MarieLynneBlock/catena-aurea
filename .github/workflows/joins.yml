@@ -1,0 +1,61 @@
+# Check that the tools of the loop still fit together.
+# It runs here, once a day, and when another book calls it from its own workflow:
+#
+#   jobs:
+#     joins:
+#       uses: MarieLynneBlock/catena-aurea/.github/workflows/joins.yml@main
+#
+# The book that started the run is checked at its own commit, the others at main.
+name: Joins
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: MarieLynneBlock/catena-aurea
+          path: books/catena-aurea
+          ref: ${{ github.repository == 'MarieLynneBlock/catena-aurea' && github.sha || 'main' }}
+      - uses: actions/checkout@v4
+        with:
+          repository: MarieLynneBlock/homunculus
+          path: books/homunculus
+          ref: ${{ github.repository == 'MarieLynneBlock/homunculus' && github.sha || 'main' }}
+      - uses: actions/checkout@v4
+        with:
+          repository: MarieLynneBlock/probatio-diabolica
+          path: books/probatio-diabolica
+          ref: ${{ github.repository == 'MarieLynneBlock/probatio-diabolica' && github.sha || 'main' }}
+      - uses: actions/checkout@v4
+        with:
+          repository: MarieLynneBlock/clavis-sigillata
+          path: books/clavis-sigillata
+          ref: ${{ github.repository == 'MarieLynneBlock/clavis-sigillata' && github.sha || 'main' }}
+      - uses: actions/checkout@v4
+        with:
+          repository: MarieLynneBlock/liber-paenitentialis
+          path: books/liber-paenitentialis
+          ref: ${{ github.repository == 'MarieLynneBlock/liber-paenitentialis' && github.sha || 'main' }}
+      - uses: actions/checkout@v4
+        with:
+          repository: MarieLynneBlock/malleus-daemonum
+          path: books/malleus-daemonum
+          ref: ${{ github.repository == 'MarieLynneBlock/malleus-daemonum' && github.sha || 'main' }}
+      - name: Install uv
+        run: pipx install uv
+      - name: Check the joins
+        working-directory: books/catena-aurea
+        run: uv run catena.py check --books ..

@@ -1,0 +1,10 @@
+[project]
+name = "catena-aurea"
+version = "0.1.0"
+description = "The chain that runs the checks of the loop in order, outside the agent."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uv]
+package = false

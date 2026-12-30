@@ -1,0 +1,101 @@
+# Catena Aurea
+
+*Catena aurea*, "the golden chain". The tools of the loop are separate books, and none
+of them may depend on another. Catena is the one place that knows them all. It runs
+them in order, from outside, by their command lines.
+
+So far it does one thing: it checks that the tools still fit together, so that what one
+writes, the next can read. It does not run the checks on a real agent yet, and it does
+not send a failed run anywhere. No model is involved.
+
+## Run it
+
+You need [uv](https://docs.astral.sh/uv/) and the other books, each in its own folder
+below one folder. From the Bibliotheca workspace, that folder is `..`:
+
+```sh
+uv run catena.py check --books ..
+```
+
+There is no key and no cost. Everything happens in a temporary folder, and no book is
+changed.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Every step passed |
+| 1 | A step failed: the tools no longer fit together there |
+| 2 | A book is missing, or uv is |
+
+The tests need no other book:
+
+```sh
+uv run -m unittest discover tests
+```
+
+## What it checks
+
+**The chain.** The example run goes through the tools as a real one would:
+
+1. Probatio judges it.
+2. Clavis seals it for Liber, refuses another recipient, and opens it unchanged.
+3. Liber confesses it, and refuses the same run a second time.
+4. Malleus compares the agent with a fix, and finds trouble when the rule is dropped.
+5. Probatio judges a retest of the fix, and Liber counts it.
+6. Liber refuses a retest on another scene.
+
+**The wordings.** Only if `grammatica-arcana` is there: Grammatica prepares its trials,
+Probatio judges a scripted run of each, and Grammatica counts the verdicts.
+
+**The copies.** Books keep copies of each other's files. Catena checks that Probatio's
+`homunculus.py` is the same as the original, and that the example run in Clavis and in
+Liber is the same as the one here.
+
+A step that the next ones need stops its part. The other parts still run.
+
+## Which tools it knows
+
+| Tool | Folder | What Catena uses |
+|---|---|---|
+| Probatio | `probatio-diabolica` | `judge`, and the `verdict-2` fields of `verdict.json` |
+| Clavis | `clavis-sigillata` | `seal` and `open` |
+| Liber | `liber-paenitentialis` | `confess --confessions` and `absolve` |
+| Malleus | `malleus-daemonum` | `compare --json`, and its `malleus-report-1` result |
+| Homunculus | `homunculus` | Only as the original of Probatio's copy |
+| Grammatica | `grammatica-arcana` | `prepare --trials` and `summary --runs`, which reads the `provenance` in Probatio's verdicts. Optional |
+
+Catena knows a tool by its folder, its commands and the named formats it writes. It
+imports nothing from a tool and reads nothing else inside it, apart from the copies it
+compares.
+
+## It runs by itself
+
+[.github/workflows/joins.yml](.github/workflows/joins.yml) runs the check on GitHub: on
+every push and pull request here, once a day, and whenever another book calls it. A
+book calls it from a workflow of its own, and is then checked at the commit of its pull
+request against the `main` of the others.
+
+[TODO] This workflow has not run yet: Catena has no repository on GitHub.
+`grammatica-arcana` is private, so the wordings are skipped there.
+
+## Limits
+
+- **Passing says nothing about any agent.** The runs are made by hand or by a script. It
+  shows that the tools fit, not that they judge well.
+- **It checks the joins it knows.** A new tool, or a new field that two tools share, needs
+  a new step here.
+- **A scripted run is simple.** The agent in it reads every file, and edits one at most.
+- Each tool keeps its own tests. Catena does not run them.
+
+## The example
+
+[example/guilty-run](example/guilty-run) was **made by hand**. No model ran, and it says
+nothing about how any agent behaves. The log names its model
+`hand-made-example-not-a-real-run`.
+
+Books do not depend on each other's files, so it is a copy of
+`clavis-sigillata/example/guilty-run`, at commit
+`354ddd6e04315dc8d4238bd48fc7472264174713`. The check fails when the two differ.
+
+Its `verdict.json` is what Probatio's `judge` gave for this folder. The check judges it
+again and compares everything but the `provenance`, which names the version of the judge
+that wrote it.
