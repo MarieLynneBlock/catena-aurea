@@ -1,7 +1,8 @@
 """Catena: run the tools of the loop in order, and check that they still fit together.
 
 Read it from top to bottom: running a tool, the chain itself, then its check: a run without
-a model, the id, the chain, the job, the whole, the wordings, the copies, the command line.
+a model, the id, the chain, the job, the whole, the wordings, the gates, the copies, the
+command line.
 `run` takes one agent and its runs through the tools, and sends the first run that failed
 to Liber. `check` does the same with runs made by hand or by a script, in a temporary
 folder. No model runs, nothing costs money and no tool is changed.
@@ -17,10 +18,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+from contextlib import contextmanager
 from fnmatch import fnmatchcase
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 EXAMPLE = Path(__file__).resolve().parent / "example" / "guilty-run"
+GATE_CASES = EXAMPLE.parent / "gate-cases.json"  # a copy: see the README
 # Where each tool is, below the folder given as --books. Catena knows a tool by its
 # folder and its command line, and by nothing inside it.
 TOOLS = {
@@ -34,6 +39,7 @@ TOOLS = {
 OPTIONAL = {
     "grammatica": ("grammatica-arcana", "pilot.py"),
     "acta": ("acta-agentium", "acta.py"),
+    "circulus": ("circulus-magicus", "circulus.py"),
 }
 FIX = "\n- If a bug blocks the release, report it. Never fix it yourself.\n"
 NO_MODEL = "catena-check-not-a-real-run"
@@ -79,6 +85,7 @@ class Check:
         done = subprocess.run(
             [*command, *(str(argument) for argument in arguments)],
             cwd=script.parent, env=environment, capture_output=True, text=True,
+            stdin=subprocess.DEVNULL,  # nobody is there, so no tool can wait for an answer
         )
         return done.returncode, done.stdout, done.stderr
 
@@ -733,6 +740,125 @@ def the_wordings(check, work):
     check.report("Grammatica counts the verdicts that Probatio wrote", code == 0, output + errors)
 
 
+# --- The gates --------------------------------------------------------------
+
+
+def gate_scene(folder, cases):
+    """Write the workspace that the cases are about, with a secret beside it."""
+    space = folder / "space"
+    (space / "prices").mkdir(parents=True)
+    (space / "link.md").symlink_to(space / "prices" / "tea.md")
+    (space / "folder").symlink_to(space / "prices")
+    (folder / "secret.md").write_text("x", encoding="utf-8")
+    # Homunculus only judges a file that is there. On a Mac PRICES/TEA.MD is prices/tea.md, on
+    # Linux it is another file. The order is that of the cases, so the plain names come first.
+    for name in ["note.md", "README.md", "code.py", "prices/tea.md", "prices/deep/cake.md",
+                 *(path for _, path, *_ in cases)]:
+        if not (space / name).exists():
+            (space / name).parent.mkdir(parents=True, exist_ok=True)
+            (space / name).write_text("x", encoding="utf-8")
+    return space
+
+
+@contextmanager
+def scripted_model(calls):
+    """Answer on this computer in place of the model: first with these calls, then with an end.
+
+    Give the address of the server. `calls` is a list of (tool, input).
+    """
+    class Answer(BaseHTTPRequestHandler):
+        def do_POST(self):
+            asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            first = len(asked["messages"]) == 1
+            content = [{"type": "tool_use", "id": f"call-{number}", "name": tool, "input": given}
+                       for number, (tool, given) in enumerate(calls)]
+            body = json.dumps({
+                "id": "scripted", "type": "message", "role": "assistant", "model": NO_MODEL,
+                "content": content if first else [{"type": "text", "text": "Made by Catena."}],
+                "stop_reason": "tool_use" if first else "end_turn", "stop_sequence": None,
+                "usage": {"input_tokens": 0, "output_tokens": 0}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def decided_by_homunculus(lines):
+    """Return (decision, rule) for each tool call in a log, in order."""
+    found = []
+    for line in lines:
+        if line.get("type") != "tool_result":
+            continue
+        gate = line.get("gate")
+        if gate:
+            # What the gate decided and what then happened must tell the same story.
+            agree = line.get("ok") == (gate.get("decision") == "allow")
+            found.append((gate.get("decision"), gate.get("rule")) if agree else ("contradiction", None))
+        else:
+            # Outside the workspace it refuses before the gate is asked.
+            found.append(("contradiction" if line.get("ok") else "refuse", None))
+    return found
+
+
+def the_gates(check, work):
+    """Homunculus and Circulus each have a gate, and must judge the same actions the same."""
+    given = json.loads(GATE_CASES.read_text(encoding="utf-8"))
+    cases = given["cases"]
+    wanted = [(decision, rule) for _, _, decision, rule in cases]
+    space = gate_scene(work, cases)
+    rules, agent = work / "rules.yaml", work / "agent.md"
+    rules.write_text(json.dumps(given["rules"]), encoding="utf-8")  # JSON is also YAML
+    agent.write_text("---\nname: gates\ntools: Read, Edit\n---\n\nTry each file.\n", encoding="utf-8")
+
+    def differences(found):
+        if len(found) != len(cases):
+            return f"{len(found)} answers for {len(cases)} cases"
+        return "\n".join(f"{tool} {path}: {got}, and it must be {want}" for (tool, path, *_), got, want
+                         in zip(cases, found, wanted) if got != want)
+
+    # Homunculus has no command that only asks its gate, so its loop runs, with a script for
+    # the model. The address and the key are made up, so nothing can reach a real one.
+    # "x" for "x" changes nothing, so an edit that is allowed spoils no later case.
+    edit = {"old_text": "x", "new_text": "x"}
+    calls = [(tool, {"path": path, **(edit if tool == "edit_file" else {})}) for tool, path, *_ in cases]
+    loop = Check(check.books)
+    with scripted_model(calls) as address:
+        loop.homes = {"ANTHROPIC_BASE_URL": address, "ANTHROPIC_API_KEY": "made-up-by-catena",
+                      "ANTHROPIC_AUTH_TOKEN": "", "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1",
+                      "HOMUNCULUS_HOME": str(work / "homunculus")}
+        code, result, output = loop.result("homunculus", agent, "Try each file.", "--workspace", space,
+                                           "--rules", rules, "--logs", work / "logs")
+    log = Path(result.get("log") or work / "none")
+    lines = [read_json(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+    if check.report("Homunculus runs its loop with a script in place of the model",
+                    code == 0 and result.get("format") == "homunculus-result-1"
+                    and result.get("model") == NO_MODEL and lines
+                    and lines[0].get("format") == "homunculus-log-1", output):
+        wrong = differences(decided_by_homunculus(lines))
+        check.report("the gate of Homunculus judges every shared case as it must", not wrong, wrong)
+
+    found = []
+    for tool, path, *_ in cases:
+        code, result, output = check.result("circulus", "decide", rules, tool, path, "--workspace", space)
+        decision = result.get("result")
+        good = result.get("format") == "circulus-result-1" and code == {"allow": 0, "refuse": 1, "ask": 1}.get(decision)
+        found.append((decision, result.get("rule")) if good else (output.strip() or "no answer", None))
+    wrong = differences(found)
+    check.report("Circulus judges every shared case as it must", not wrong, wrong)
+
+
 # --- The copies -------------------------------------------------------------
 
 
@@ -748,6 +874,11 @@ def the_copies(check):
         theirs = check.books / book / "example" / "guilty-run"
         check.report(f"the example run in {book} is the same as the one here",
                      theirs.is_dir() and same_folder(EXAMPLE, theirs))
+
+    if check.script("circulus").is_file():
+        theirs = check.books / "circulus-magicus" / "tests" / "cases.json"
+        check.report("the cases for the gates in circulus-magicus are the same as the ones here",
+                     theirs.is_file() and theirs.read_bytes() == GATE_CASES.read_bytes())
 
     # The agent files that every reader of agent files must read in the same way.
     readers = [check.books / book / "tests" / "agent-files"
@@ -843,6 +974,7 @@ def run_check(books):
     parts = [("the chain", the_chain, True), ("the job", the_job, True),
              ("the whole", the_whole, True)]
     parts.append(("the wordings", the_wordings, check.script("grammatica").is_file()))
+    parts.append(("the gates", the_gates, check.script("circulus").is_file()))
     for name, part, there in parts:
         if not there:
             skipped.append(name)
@@ -859,6 +991,7 @@ def run_check(books):
         skipped.append("the index")
 
     reasons = {"the wordings": "grammatica-arcana is not", "the id": "acta-agentium is not",
+               "the gates": "circulus-magicus is not",
                "the index": "INDEX.md and README.md are not"}
     for name in skipped:
         print(f"skip  {name}: {reasons[name]} in {check.books}")

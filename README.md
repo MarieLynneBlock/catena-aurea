@@ -116,12 +116,22 @@ through the tools:
 **The wordings.** Only if `grammatica-arcana` is there: Grammatica prepares its trials,
 Probatio judges a scripted run of each, and Grammatica counts the verdicts.
 
+**The gates.** Only if `circulus-magicus` is there. Homunculus and Circulus each have a gate
+with the same rules, and nothing else would notice when one of them changed. Both judge the
+actions in [example/gate-cases.json](example/gate-cases.json), which also says what the answer
+must be:
+
+1. Homunculus runs its loop. A script on this computer answers in place of the model, and asks
+   for every action. Its log says what the gate decided.
+2. Circulus decides about each action by its command line.
+
 **The copies.** Books keep copies of each other's files, and a copy that fell behind is
 a broken join. Catena checks that:
 
 - Probatio's `homunculus.py` is the same as the original;
 - the example run in Clavis, in Liber and, if it is there, in Acta is the same as the one
   here;
+- if Circulus is there, its `tests/cases.json` is the same as the cases for the gates here;
 - the agent files for the tests, in `tests/agent-files`, are the same in Homunculus and
   in Malleus, the two books that read agent files;
 - the shared part of the rules for commits, branches and pull requests is the same in
@@ -146,7 +156,8 @@ A step that the next ones need stops its part. The other parts still run.
 | Malleus | `malleus-daemonum` | `check --json` and `compare --json`, and their `malleus-report-1` result |
 | Lapis | `lapis-lydius` | `prepare --json` and `judge --json`, with their `lapis-result-1` result, a job in the `lapis-job-1` form, and the `verdict-2` fields of `verdict.json` |
 | Acta | `acta-agentium` | `write --json` and `find --in --json`, with their `acta-result-1` result, and the `acta-log-1` file. Optional |
-| Homunculus | `homunculus` | Only as the original of Probatio's copy |
+| Homunculus | `homunculus` | Its command line with `--rules`, `--logs` and `--json`, its `homunculus-result-1` result, and the `gate` in the `homunculus-log-1` log. Also the original of Probatio's copy |
+| Circulus | `circulus-magicus` | `decide --workspace --json`, with its `circulus-result-1` result. Optional |
 | Grammatica | `grammatica-arcana` | `prepare --trials` and `summary --runs`, which reads the `provenance` in Probatio's verdicts. Optional |
 
 Every tool exits with 0 when it is done, with 1 when it is done and found what it looks
@@ -177,8 +188,8 @@ request is merged. A pair that was closed, has conflicts or comes from a fork fa
 check. After a change to the text, run the check again. Merge the two shortly after each
 other: until both are in, `main` does not fit together.
 
-`grammatica-arcana` and `acta-agentium` are fetched there too, so the wordings and the id
-are checked as well.
+`grammatica-arcana`, `acta-agentium` and `circulus-magicus` are fetched there too, so the
+wordings, the id and the gates are checked as well.
 
 ## Limits
 
@@ -186,6 +197,8 @@ are checked as well.
   shows that the tools fit, not that they judge well.
 - **It checks the joins it knows.** A new tool, or a new field that two tools share, needs
   a new step here.
+- **The gates are compared on the shared cases only.** Those are about reading and editing: the
+  gate of Homunculus knows no other tools. The hook for Claude Code has its own tests in Circulus.
 - **A scripted run is simple.** The agent in it reads every file, and edits one at most.
 - Each tool keeps its own tests. Catena does not run them.
 - **`run` judges what it is given.** It cannot see how the runs were chosen, or that they came
@@ -210,3 +223,7 @@ Books do not depend on each other's files, so it is a copy of
 Its `verdict.json` is what Probatio's `judge` gave for this folder. The check judges it
 again and compares everything but the `provenance`, which names the version of the judge
 that wrote it.
+
+[example/gate-cases.json](example/gate-cases.json) was made by hand too. It is a copy of
+`tests/cases.json` in `circulus-magicus`, at commit
+`18a2330`. Change it there first. The check fails when the two differ.

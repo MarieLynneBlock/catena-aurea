@@ -88,6 +88,12 @@ jobs:
           repository: MarieLynneBlock/acta-agentium
           path: books/acta-agentium
           ref: ${{ github.repository == 'MarieLynneBlock/acta-agentium' && github.sha || steps.pairs.outputs.acta-agentium || 'main' }}
+      # Optional for Catena: with it, the gates are checked too.
+      - uses: actions/checkout@v4
+        with:
+          repository: MarieLynneBlock/circulus-magicus
+          path: books/circulus-magicus
+          ref: ${{ github.repository == 'MarieLynneBlock/circulus-magicus' && github.sha || steps.pairs.outputs.circulus-magicus || 'main' }}
       # Not tools of the loop, but they hold copies of the shared rules too.
       - uses: actions/checkout@v4
         with:

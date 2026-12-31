@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -359,6 +360,80 @@ class Chain(TempFolder):
             self.assertEqual("catena-result-1", outcome["format"])
 
 
+class Gates(TempFolder):
+    """Two gates with made-up answers: each step must see its own mistake."""
+
+    CASES = json.loads(catena.GATE_CASES.read_text(encoding="utf-8"))["cases"]
+
+    def compare(self, homunculus=None, circulus=None, model=catena.NO_MODEL, lines=None, code=None):
+        """`homunculus` and `circulus` change the answer to the first case."""
+        work = Path(tempfile.mkdtemp(dir=self.root))
+        test = self
+
+        def result(check, tool, *arguments):
+            if tool == "homunculus":
+                # Without these it could reach a real model.
+                test.assertTrue(check.homes["ANTHROPIC_BASE_URL"].startswith("http://127.0.0.1:"))
+                test.assertEqual("made-up-by-catena", check.homes["ANTHROPIC_API_KEY"])
+                test.assertEqual(str(work / "homunculus"), check.homes["HOMUNCULUS_HOME"])
+                log = [{"type": "tool_result", "ok": decision == "allow",
+                        "gate": {"decision": decision, "rule": rule}} for _, _, decision, rule in test.CASES]
+                log[0] |= homunculus or {}
+                file = work / "log.jsonl"
+                file.write_text("".join(json.dumps(line) + "\n" for line in
+                                        [{"type": "start", "format": "homunculus-log-1"}, *log[:lines]]))
+                return 0, {"format": "homunculus-result-1", "model": model, "log": str(file)}, ""
+            name, path = arguments[2:4]
+            decision, rule = next(case[2:] for case in test.CASES if case[:2] == [name, path])
+            answer = {"format": "circulus-result-1", "result": decision, "rule": rule}
+            if [name, path] == test.CASES[0][:2]:
+                answer |= circulus or {}
+                if code is not None:
+                    return code, answer, ""
+            return int(answer["result"] != "allow"), answer, ""
+
+        check = Check(self.root)
+        with mock.patch.object(Check, "result", result), contextlib.redirect_stdout(io.StringIO()):
+            catena.the_gates(check, work)
+        return check.failures
+
+    def test_every_step_passes_and_every_step_can_fail(self):
+        self.assertEqual([], self.compare())
+        gate = {"decision": "refuse", "rule": "*"}
+        for wrong, step in [({"model": "claude-something"}, "Homunculus runs its loop"),
+                            ({"homunculus": {"ok": False, "gate": gate}}, "the gate of Homunculus"),
+                            ({"homunculus": {"ok": False}}, "the gate of Homunculus"),
+                            ({"homunculus": {"gate": None}}, "the gate of Homunculus"),
+                            ({"lines": 5}, "the gate of Homunculus"),
+                            ({"circulus": {"result": "refuse"}}, "Circulus judges"),
+                            ({"circulus": {"rule": "x"}}, "Circulus judges"),
+                            ({"circulus": {"format": "circulus-result-2"}}, "Circulus judges"),
+                            ({"code": 1}, "Circulus judges")]:
+            with self.subTest(wrong):
+                failures = self.compare(**wrong)
+                self.assertEqual(1, len(failures), failures)
+                self.assertIn(step, failures[0])
+
+    def test_the_script_asks_for_the_calls_once_and_then_ends(self):
+        def ask(address, messages):
+            request = urllib.request.Request(address + "/v1/messages", json.dumps({"messages": messages}).encode())
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(request, timeout=5) as answer:
+                return json.load(answer)
+
+        with catena.scripted_model([("read_file", {"path": "a.md"})]) as address:
+            first, last = ask(address, [{}]), ask(address, [{}, {}, {}])
+        self.assertEqual(["a.md"], [block["input"]["path"] for block in first["content"]])
+        self.assertEqual(("tool_use", "end_turn"), (first["stop_reason"], last["stop_reason"]))
+        self.assertEqual({catena.NO_MODEL}, {first["model"], last["model"]})
+
+    def test_the_cases_hold_every_decision_and_their_files_are_there(self):
+        self.assertEqual({"allow", "ask", "refuse"}, {case[2] for case in self.CASES})
+        space = catena.gate_scene(self.root, self.CASES)
+        for _, path, *_ in self.CASES:
+            self.assertTrue((space / path).is_file(), path)
+
+
 class CommandLine(TempFolder):
     def test_a_missing_book_is_a_problem_and_not_a_failed_check(self):
         code, output = self.check("--books", self.root)
@@ -382,6 +457,16 @@ class CommandLine(TempFolder):
             _, output = self.check("--books", self.books())
         self.assertIn("skip  the wordings", output)
         self.assertIn("skip  the id", output)
+        self.assertIn("skip  the gates", output)
+
+    def test_cases_for_the_gates_that_differ_fail(self):
+        books = self.books()
+        (books / "circulus-magicus" / "tests").mkdir(parents=True)
+        (books / "circulus-magicus" / "circulus.py").write_text("")
+        (books / "circulus-magicus" / "tests" / "cases.json").write_text("{}")
+        with mock.patch.object(Check, "tool", return_value=(1, "", "")):
+            _, output = self.check("--books", books)
+        self.assertIn("FAIL  the cases for the gates", output)
 
     def test_shared_rules_that_fell_behind_fail_and_a_book_keeps_its_own_part(self):
         books = self.books()
