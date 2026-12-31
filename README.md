@@ -102,6 +102,19 @@ every push and pull request here, once a day, and whenever another book calls it
 book calls it from a workflow of its own, and is then checked at the commit of its pull
 request against the `main` of the others.
 
+Some changes need two pull requests in two books, such as a new `homunculus.py` and
+Probatio's copy of it. Each would fail against the `main` of the other. Name the other
+one on a line of its own in the text of the pull request, in both:
+
+```text
+Joins: probatio-diabolica#16
+```
+
+That book is then checked as it would be after the merge, or at `main` once its pull
+request is merged. A pair that was closed, has conflicts or comes from a fork fails the
+check. After a change to the text, run the check again. Merge the two shortly after each
+other: until both are in, `main` does not fit together.
+
 `grammatica-arcana` is fetched there too, so the wordings are checked as well.
 
 ## Limits

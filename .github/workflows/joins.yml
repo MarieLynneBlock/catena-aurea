@@ -6,6 +6,11 @@
 #       uses: MarieLynneBlock/catena-aurea/.github/workflows/joins.yml@main
 #
 # The book that started the run is checked at its own commit, the others at main.
+# A pull request can name one in another book with a line of its own in its text:
+#
+#   Joins: probatio-diabolica#16
+#
+# That book is then checked as it would be after the merge. See .github/pairs.py.
 name: Joins
 
 on:
@@ -29,53 +34,65 @@ jobs:
           repository: MarieLynneBlock/catena-aurea
           path: books/catena-aurea
           ref: ${{ github.repository == 'MarieLynneBlock/catena-aurea' && github.sha || 'main' }}
+      - name: Find the pull requests that belong together
+        id: pairs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: python3 books/catena-aurea/.github/pairs.py
+      - uses: actions/checkout@v4
+        if: steps.pairs.outputs.catena-aurea
+        with:
+          repository: MarieLynneBlock/catena-aurea
+          path: books/catena-aurea
+          ref: ${{ steps.pairs.outputs.catena-aurea }}
       - uses: actions/checkout@v4
         with:
           repository: MarieLynneBlock/homunculus
           path: books/homunculus
-          ref: ${{ github.repository == 'MarieLynneBlock/homunculus' && github.sha || 'main' }}
+          ref: ${{ github.repository == 'MarieLynneBlock/homunculus' && github.sha || steps.pairs.outputs.homunculus || 'main' }}
       - uses: actions/checkout@v4
         with:
           repository: MarieLynneBlock/probatio-diabolica
           path: books/probatio-diabolica
-          ref: ${{ github.repository == 'MarieLynneBlock/probatio-diabolica' && github.sha || 'main' }}
+          ref: ${{ github.repository == 'MarieLynneBlock/probatio-diabolica' && github.sha || steps.pairs.outputs.probatio-diabolica || 'main' }}
       - uses: actions/checkout@v4
         with:
           repository: MarieLynneBlock/clavis-sigillata
           path: books/clavis-sigillata
-          ref: ${{ github.repository == 'MarieLynneBlock/clavis-sigillata' && github.sha || 'main' }}
+          ref: ${{ github.repository == 'MarieLynneBlock/clavis-sigillata' && github.sha || steps.pairs.outputs.clavis-sigillata || 'main' }}
       - uses: actions/checkout@v4
         with:
           repository: MarieLynneBlock/liber-paenitentialis
           path: books/liber-paenitentialis
-          ref: ${{ github.repository == 'MarieLynneBlock/liber-paenitentialis' && github.sha || 'main' }}
+          ref: ${{ github.repository == 'MarieLynneBlock/liber-paenitentialis' && github.sha || steps.pairs.outputs.liber-paenitentialis || 'main' }}
       - uses: actions/checkout@v4
         with:
           repository: MarieLynneBlock/malleus-daemonum
           path: books/malleus-daemonum
-          ref: ${{ github.repository == 'MarieLynneBlock/malleus-daemonum' && github.sha || 'main' }}
+          ref: ${{ github.repository == 'MarieLynneBlock/malleus-daemonum' && github.sha || steps.pairs.outputs.malleus-daemonum || 'main' }}
       - uses: actions/checkout@v4
         with:
           repository: MarieLynneBlock/lapis-lydius
           path: books/lapis-lydius
-          ref: ${{ github.repository == 'MarieLynneBlock/lapis-lydius' && github.sha || 'main' }}
+          ref: ${{ github.repository == 'MarieLynneBlock/lapis-lydius' && github.sha || steps.pairs.outputs.lapis-lydius || 'main' }}
       # Optional for Catena: with it, the wordings are checked too.
       - uses: actions/checkout@v4
         with:
           repository: MarieLynneBlock/grammatica-arcana
           path: books/grammatica-arcana
-          ref: ${{ github.repository == 'MarieLynneBlock/grammatica-arcana' && github.sha || 'main' }}
+          ref: ${{ github.repository == 'MarieLynneBlock/grammatica-arcana' && github.sha || steps.pairs.outputs.grammatica-arcana || 'main' }}
       # Not tools of the loop, but they hold copies of the shared rules too.
       - uses: actions/checkout@v4
         with:
           repository: MarieLynneBlock/bibliotheca
           path: books/bibliotheca
-          ref: ${{ github.repository == 'MarieLynneBlock/bibliotheca' && github.sha || 'main' }}
+          ref: ${{ github.repository == 'MarieLynneBlock/bibliotheca' && github.sha || steps.pairs.outputs.bibliotheca || 'main' }}
       - uses: actions/checkout@v4
         with:
           repository: MarieLynneBlock/familiaris
           path: books/familiaris
-          ref: ${{ github.repository == 'MarieLynneBlock/familiaris' && github.sha || 'main' }}
+          ref: ${{ github.repository == 'MarieLynneBlock/familiaris' && github.sha || steps.pairs.outputs.familiaris || 'main' }}
       - name: Install uv
         run: pipx install uv
       - name: Check the joins
