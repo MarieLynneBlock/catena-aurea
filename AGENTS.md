@@ -1,15 +1,21 @@
 # Catena Aurea
 
 Read [README.md](README.md) first, then [catena.py](catena.py). The code is one file:
-running a tool, a run without a model, the id, the chain, the job, the wordings, the copies,
-the command line.
+running a tool, the chain itself, a run without a model, the id, the chain, the job, the whole,
+the wordings, the copies, the command line.
 
 ## Always
 
 - Catena runs other tools by their command lines only. Never import from another book,
   and never read a file inside one, apart from the copies that are compared.
-- Never write inside another book. Everything happens in a temporary folder. If a tool
+- Never write inside another book. `check` does everything in a temporary folder. If a tool
   can only write in its own folder, ask for an option in that tool.
+- `run` lets the tools write in their home folders, which hold private things. Give `--home`
+  when you try it, and do not run it without unless asked.
+- `run` starts no agent. What is void, unreadable or contradicts itself is a problem, and
+  never a pass.
+- A run is sent once. The receipt and the confession say so: keep no list beside them.
+- A change to the fields of the JSON result needs a new `format` name.
 - The folder with the other books comes from `--books`. Never assume where it is.
 - Rely on a tool's named formats and exit codes, not on the text it prints for people.
   Where a step still reads such text, say so in a comment.
@@ -23,8 +29,7 @@ the command line.
 - A new step needs a test here that does not need another book.
 - When a tool changes its commands or a named format, change the table in the README too.
 - Keep it one code file that can be read in one sitting, and no dependency without asking.
-- Out of scope unless asked: running a real agent, sending a run to Liber, receipts, a
-  dashboard.
+- Out of scope unless asked: running a real agent, copying a fix to another book, a dashboard.
 - Nothing may depend on one tool for agents: no hooks, slash commands or settings that
   only Claude Code or only Copilot understands.
 - Use British spelling in prose. Plain names in the code: the Latin belongs in the README.

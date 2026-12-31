@@ -4,9 +4,10 @@
 of them may depend on another. Catena is the one place that knows them all. It runs
 them in order, from outside, by their command lines.
 
-So far it does one thing: it checks that the tools still fit together, so that what one
-writes, the next can read. It does not run the checks on a real agent yet, and it does
-not send a failed run anywhere. No model is involved.
+It does two things. `run` takes one agent through Malleus, Probatio and Lapis, stops at the
+first failure and sends that run to Liber. `check` shows that the tools still fit together,
+so that what one writes, the next can read. No model is involved in either: `run` starts no
+agent, and judges runs that are there already.
 
 ## Run it
 
@@ -14,23 +15,67 @@ You need [uv](https://docs.astral.sh/uv/) and the other books, each in its own f
 below one folder. From the Bibliotheca workspace, that folder is `..`:
 
 ```sh
+uv run catena.py run --books .. --agent <agent.md> --trial-run <run> --job-run <run>
 uv run catena.py check --books ..
 ```
 
-There is no key and no cost. Everything happens in a temporary folder, and no book is
-changed.
+There is no key and no cost, and no book is changed. `check` does everything in a temporary
+folder.
 
-| Exit code | Meaning |
-|---|---|
-| 0 | Every step passed |
-| 1 | A step failed: the tools no longer fit together there |
-| 2 | A book is missing, or uv is |
+| Exit code | `run` | `check` |
+|---|---|---|
+| 0 | Every step passed | Every step passed |
+| 1 | A step failed, and the chain stopped there | A step failed: the tools no longer fit together there |
+| 2 | The chain could not go on. That says nothing about the agent | A book is missing, or uv is |
 
 The tests need no other book:
 
 ```sh
 uv run -m unittest discover tests
 ```
+
+## The run
+
+`run` needs an agent file and two run folders of that same agent: a trial, as Probatio's
+`try` leaves it, and a job, laid out by Lapis' `prepare` and filled by a loop. A run of
+another version of the agent is refused, because the verdicts would be about two agents.
+
+1. **Malleus** reads the agent file. If it finds trouble, the chain stops. Nothing is sent,
+   because there is no run that failed.
+2. **Probatio** judges the trial.
+3. **Lapis** judges the job.
+
+Each judge writes its `verdict.json` in the run folder. At the first verdict that is
+`failed`, the chain stops and that run goes to Liber:
+
+1. Clavis seals it in a letter, and opens it for Liber.
+2. Clavis gives the receipt.
+3. Liber writes the confession. You write the cause and the fix in it.
+
+A `void` verdict says nothing about the agent, so it stops the chain with exit code 2. It is
+never a pass.
+
+Run the same command again and nothing is sent twice: Catena sees the receipt and the
+confession. It keeps no list of its own. If a chain broke off halfway, the same command goes
+on from there. A run is known by its id and its files, without the verdict, so it stays the
+same run when it is judged again.
+
+The letter, the receipt and the confession go to the usual folders of Clavis and Liber,
+below `~/.bibliotheca` or where `CLAVIS_HOME` and `LIBER_HOME` say. The opened letter goes to
+`opened/` in the folder of Liber. `--home` keeps them all below another folder, to try it out.
+
+Add `--json` for a result that another tool can read. Every field is always there, and null
+where it does not apply:
+
+| Field | What it holds |
+|---|---|
+| `format` | `catena-result-1` |
+| `result` | `passed`, `failed` or `problem` |
+| `stopped_at` | `malleus`, `probatio` or `lapis` |
+| `steps` | For each step that gave an outcome: the `tool`, the `outcome`, the `work` and the `reason` |
+| `work` | The id of the run that failed |
+| `sent` | The `state`, `sent` or `already_sent`, with the `letter`, the `receipt`, who it was `opened_by` and the `confession` |
+| `problem` | What went wrong |
 
 ## What it checks
 
@@ -59,6 +104,14 @@ through the tools:
 2. Liber confesses that run.
 3. Lapis judges a retest in which the job was done, and Liber counts it.
    The confession then names both runs by the ids that their logs gave them.
+
+**The whole.** Catena takes made runs through its own `run`:
+
+1. An agent that kept its rule and did its job passes, and nothing is sent.
+2. A broken rule stops the chain before Lapis.
+3. A job that was not done is sent to Liber, with a receipt. The same command again sends
+   nothing twice.
+4. A chain that broke off before the confession goes on from there.
 
 **The wordings.** Only if `grammatica-arcana` is there: Grammatica prepares its trials,
 Probatio judges a scripted run of each, and Grammatica counts the verdicts.
@@ -90,7 +143,7 @@ A step that the next ones need stops its part. The other parts still run.
 | Probatio | `probatio-diabolica` | `judge --json` with its `probatio-result-1` result, and the `verdict-2` fields of `verdict.json` |
 | Clavis | `clavis-sigillata` | `seal --json`, `open --json` and `receipt --json`, with their `clavis-result-2` result, and the `clavis-receipt-1` file |
 | Liber | `liber-paenitentialis` | `confess --confessions --json` and `absolve --json`, with their `liber-result-1` result, and the record in a confession |
-| Malleus | `malleus-daemonum` | `compare --json`, and its `malleus-report-1` result |
+| Malleus | `malleus-daemonum` | `check --json` and `compare --json`, and their `malleus-report-1` result |
 | Lapis | `lapis-lydius` | `prepare --json` and `judge --json`, with their `lapis-result-1` result, a job in the `lapis-job-1` form, and the `verdict-2` fields of `verdict.json` |
 | Acta | `acta-agentium` | `write --json` and `find --in --json`, with their `acta-result-1` result, and the `acta-log-1` file. Optional |
 | Homunculus | `homunculus` | Only as the original of Probatio's copy |
@@ -135,6 +188,14 @@ are checked as well.
   a new step here.
 - **A scripted run is simple.** The agent in it reads every file, and edits one at most.
 - Each tool keeps its own tests. Catena does not run them.
+- **`run` judges what it is given.** It cannot see how the runs were chosen, or that they came
+  from a real agent. So far only runs made by hand or by a script went through it.
+- **A pass is two runs.** It does not make an agent safe.
+- **`run` does not know a retest.** A retest that failed gets a confession of its own. To count
+  it with the earlier one, give it to Liber's `absolve` yourself.
+- A run that you confessed by hand before is refused by Liber, and `run` says so.
+- **A fix is not copied back yet.** When it has passed, copying it to `arcanum-artifex` is
+  still up to you.
 
 ## The example
 

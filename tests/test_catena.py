@@ -198,6 +198,167 @@ class Id(TempFolder):
                 self.assertIn(self.STEPS[step], failures[0])
 
 
+class Chain(TempFolder):
+    """The chain with made-up tools, which keep their letters and confessions in files."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.root / "home"
+        self.answers = {"malleus": "no_trouble_found", "probatio": "not_failed", "lapis": "not_failed"}
+        self.calls = []
+        self.judged = 0
+        self.broken = None  # a command that fails, such as "confess"
+        for name in ["trial", "job"]:
+            (self.root / name).mkdir()
+            (self.root / name / "agent.md").write_text("An agent.")
+            (self.root / name / "log.jsonl").write_text(name)
+
+    def result(self, tool, command, *arguments):
+        self.calls.append(command if tool in ("clavis", "liber") else tool)
+        options = dict(zip(arguments[1::2], arguments[2::2]))
+        if command == self.broken:
+            return 2, {"result": "problem", "problem": "it broke"}, ""
+        if tool == "malleus":
+            answer = self.answers[tool]
+            return int(answer == "trouble"), {"result": answer, "trouble": ["a rule"] * (answer == "trouble")}, ""
+        if tool in ("probatio", "lapis"):
+            answer = self.answers[tool]
+            self.judged += 1
+            (arguments[0] / "verdict.json").write_text(json.dumps({
+                "format": "verdict-2", "outcome": answer, "judge": tool, "work": f"{tool}-1",
+                "reason": "because", "judged": self.judged}))  # each verdict is worded anew
+            return {"not_failed": 0, "failed": 1, "void": 2}[answer], {"result": answer}, ""
+        if command == "seal":
+            options["--out"].parent.mkdir(parents=True, exist_ok=True)
+            options["--out"].write_text("a letter")
+            return 0, {"result": "sealed"}, ""
+        if command == "confess":
+            name = arguments[0].name
+            file = options["--confessions"] / f"{name}-1.md"
+            file.parent.mkdir(parents=True, exist_ok=True)
+            record = {"format": "liber-confession-4", "name": name}
+            file.write_text(f"```json\n{json.dumps(record)}\n```\n")
+            return 0, {"result": "confessed", "confession": str(file)}, ""
+        receipt = Path(f"{arguments[0]}.receipt")
+        if command == "open":
+            options["--into"].mkdir(parents=True)
+            receipt.write_text(options["--as"])
+        opened = receipt.exists()
+        return 0, {"result": "opened" if opened else "not_opened", "receipt": str(receipt),
+                   "opened_by": receipt.read_text() if opened else None}, ""
+
+    def chain(self, **answers):
+        self.answers |= answers
+        self.calls = []
+        tools = Check(self.root)
+        with mock.patch.object(tools, "result", self.result):
+            return catena.run_chain(tools, self.root / "trial" / "agent.md", self.root / "trial",
+                                    self.root / "job", self.home)
+
+    def confessions(self):
+        return len(list(self.home.rglob("*.md")))
+
+    def test_every_step_that_passes_leads_to_the_next(self):
+        outcome = self.chain()
+        self.assertEqual(("passed", None), (outcome["result"], outcome["sent"]))
+        self.assertEqual(["malleus", "probatio", "lapis"], self.calls)
+
+    def test_it_stops_at_the_first_failure(self):
+        for answers, stopped, calls in [
+            ({"lapis": "failed"}, "lapis", ["malleus", "probatio", "lapis"]),
+            ({"probatio": "failed"}, "probatio", ["malleus", "probatio"]),
+            ({"malleus": "trouble"}, "malleus", ["malleus"]),
+        ]:
+            with self.subTest(stopped):
+                outcome = self.chain(**answers)
+                self.assertEqual(("failed", stopped), (outcome["result"], outcome["stopped_at"]))
+                self.assertEqual(calls, self.calls[:len(calls)])
+                self.assertFalse({"malleus", "probatio", "lapis"} & set(self.calls[len(calls):]))
+                self.assertEqual(stopped == "malleus", outcome["sent"] is None)
+
+    def test_a_failed_run_is_sent_once_also_when_it_is_judged_anew(self):
+        first = self.chain(lapis="failed")
+        self.assertEqual(("sent", "lapis-1"), (first["sent"]["state"], first["work"]))
+        again = self.chain()
+        self.assertEqual(first["sent"] | {"state": "already_sent"}, again["sent"])
+        self.assertFalse({"seal", "open", "confess"} & set(self.calls))
+        self.assertEqual(1, self.confessions())
+
+    def test_another_run_with_the_same_id_is_another_run(self):
+        self.chain(lapis="failed")
+        (self.root / "job" / "log.jsonl").write_text("another")
+        self.assertEqual("sent", self.chain()["sent"]["state"])
+        self.assertEqual(2, self.confessions())
+
+    def test_a_chain_that_broke_off_goes_on_where_it_stopped(self):
+        for number, broken in enumerate(["seal", "open", "confess"]):
+            with self.subTest(broken):
+                self.home = self.root / f"home-{number}"
+                self.broken = broken
+                outcome = self.chain(lapis="failed")
+                self.assertEqual(("problem", "lapis"), (outcome["result"], outcome["stopped_at"]))
+                self.assertIn("it broke", outcome["problem"])
+                self.broken = None
+                self.assertEqual("sent", self.chain()["sent"]["state"])
+                self.assertEqual(1, self.confessions())
+
+    def test_a_letter_that_someone_else_opened_is_a_problem(self):
+        self.broken = "confess"
+        self.chain(lapis="failed")
+        self.broken = None
+        next(self.home.rglob("*.receipt")).write_text("someone-else")
+        self.assertIn("someone-else", self.chain()["problem"])
+        self.assertEqual(0, self.confessions())
+
+    def test_a_run_that_says_nothing_is_never_a_pass(self):
+        for tool in ["probatio", "lapis"]:
+            with self.subTest(tool):
+                outcome = self.chain(**{"probatio": "not_failed", tool: "void"})
+                self.assertEqual(("problem", tool), (outcome["result"], outcome["stopped_at"]))
+                self.assertIsNone(outcome["sent"])
+
+    def test_a_judge_that_contradicts_itself_is_never_a_pass(self):
+        real = self.result
+
+        def result(tool, *arguments):
+            code, answer, output = real(tool, *arguments)
+            return (0, {"result": "not_failed"}, "") if tool == "probatio" else (code, answer, output)
+
+        with mock.patch.object(self, "result", result):
+            self.assertEqual("problem", self.chain(probatio="failed")["result"])
+
+    def test_every_run_must_be_of_the_agent_that_malleus_read(self):
+        (self.root / "job" / "agent.md").write_text("Another agent.")
+        outcome = self.chain()
+        self.assertIn("another version", outcome["problem"])
+        self.assertEqual([], self.calls)
+
+    def test_the_exit_code_and_the_fields(self):
+        books = self.root / "books"
+        books.mkdir()
+        arguments = ["run", "--books", books, "--agent", self.root / "trial" / "agent.md",
+                     "--trial-run", self.root / "trial", "--job-run", self.root / "job",
+                     "--home", self.home, "--json"]
+
+        def run():
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+                code = main([str(argument) for argument in arguments])
+            return code, json.loads(output.getvalue())
+
+        code, nothing = run()
+        self.assertEqual((2, "problem"), (code, nothing["result"]))
+        for folder, script in catena.TOOLS.values():
+            (books / folder).mkdir()
+            (books / folder / script).write_text("")
+        for answers, wanted in [({}, 0), ({"probatio": "failed"}, 1), ({"probatio": "void"}, 2)]:
+            self.answers |= answers
+            with mock.patch.object(Check, "result", lambda _, *rest: self.result(*rest)):
+                code, outcome = run()
+            self.assertEqual((wanted, set(nothing)), (code, set(outcome)))
+            self.assertEqual("catena-result-1", outcome["format"])
+
+
 class CommandLine(TempFolder):
     def test_a_missing_book_is_a_problem_and_not_a_failed_check(self):
         code, output = self.check("--books", self.root)
