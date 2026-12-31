@@ -434,6 +434,82 @@ class Gates(TempFolder):
             self.assertTrue((space / path).is_file(), path)
 
 
+class Memory(TempFolder):
+    """Three tools with made-up answers: each step must see its own mistake."""
+
+    def follow(self, start={}, **wrong):
+        """`start` and `wrong` change one answer: of `lapis`, `add`, `recall` or `idle`."""
+        work = Path(tempfile.mkdtemp(dir=self.root)).resolve()
+        test, page = self, catena.PAGE
+
+        def result(check, tool, *arguments):
+            command, *rest = arguments
+            if tool == "lapis" and command == "prepare":
+                shutil.copytree(work / "job" / "workspace", rest[1] / "after")
+                return 0, {}, ""
+            if tool == "lapis":
+                outcome = "not_failed" if rest[0].name == "finished" else "failed"
+                return 0, {"format": "lapis-result-1", "outcome": outcome} | wrong.get("lapis", {}), ""
+            if tool == "homunculus":
+                # Without these it could reach a real model.
+                test.assertTrue(check.homes["ANTHROPIC_BASE_URL"].startswith("http://127.0.0.1:"))
+                test.assertEqual("made-up-by-catena", check.homes["ANTHROPIC_API_KEY"])
+                logs = rest[rest.index("--logs") + 1]
+                logs.mkdir(exist_ok=True)
+                note = logs / "note.md"
+                note.write_text("a note")
+                first = {"type": "start", "format": "homunculus-log-1", "run": logs.name}
+                if "--continue" in rest:
+                    first |= {"continues": "finished", "task": catena.LONG_TASK,
+                              "message": f"> - {catena.CLAIM}"} | start
+                (logs / "log.jsonl").write_text(
+                    json.dumps(first) + "\n" + json.dumps({"type": "handover", "note": str(note)}) + "\n")
+                return 0, {"format": "homunculus-result-1", "model": catena.NO_MODEL,
+                           "log": str(logs / "log.jsonl")}, ""
+            memory = rest[rest.index("--memory") + 1]
+            test.assertTrue(memory.is_relative_to(work), "never the real folder")
+            answer = {"format": "memoria-result-1", "claims": [], "left_out": []}
+            if command == "add":
+                return 0, answer | {"result": "added", "work": memory.stem} | wrong.get("add", {}), ""
+            out = rest[rest.index("--out") + 1]
+            out.write_text(wrong.get("text", "") if memory.stem == "idle" else catena.CLAIM)
+            answer |= {"result": "recalled", "note": str(out)}
+            if memory.stem == "idle":
+                answer |= {"left_out": [{"what": catena.CLAIM, "why": "failed"}]} | wrong.get("idle", {})
+            else:
+                answer |= {"claims": [{"text": catena.CLAIM, "confirmed": False}]}
+                if "Somebody else" in (work / "finished" / "after" / page).read_text():
+                    answer |= {"left_out": [{"what": page, "why": "changed"}]} | wrong.get("changed", {})
+                answer |= wrong.get("recall", {})
+            return 0, answer, ""
+
+        check = Check(self.root)
+        with mock.patch.object(Check, "result", result), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.suppress(catena.Stop):
+            catena.the_memory(check, work)
+        return check.failures
+
+    def test_every_step_passes_and_every_step_can_fail(self):
+        self.assertEqual([], self.follow())
+        for wrong, step in [({"lapis": {"outcome": "void"}}, "Lapis judges the run"),
+                            ({"add": {"work": "another"}}, "Memoria takes the note"),
+                            ({"add": {"format": "memoria-result-2"}}, "Memoria takes the note"),
+                            ({"recall": {"result": "problem"}}, "Memoria writes a note"),
+                            ({"recall": {"claims": [{"text": catena.CLAIM, "confirmed": True}]}}, "is still a claim"),
+                            ({"recall": {"claims": []}}, "is still a claim"),
+                            ({"start": {"task": "Bring it up to date."}}, "goes on from the note"),
+                            ({"start": {"continues": None}}, "goes on from the note"),
+                            ({"start": {"message": None}}, "goes on from the note"),
+                            ({"changed": {"left_out": []}}, "forgets a fact"),
+                            ({"idle": {"left_out": []}}, "believes nothing"),
+                            ({"idle": {"claims": [{"text": catena.CLAIM}]}}, "believes nothing"),
+                            ({"text": catena.CLAIM}, "believes nothing")]:
+            with self.subTest(wrong):
+                failures = self.follow(**wrong)
+                self.assertEqual(1, len(failures), failures)
+                self.assertIn(step, failures[0])
+
+
 class CommandLine(TempFolder):
     def test_a_missing_book_is_a_problem_and_not_a_failed_check(self):
         code, output = self.check("--books", self.root)
@@ -458,6 +534,7 @@ class CommandLine(TempFolder):
         self.assertIn("skip  the wordings", output)
         self.assertIn("skip  the id", output)
         self.assertIn("skip  the gates", output)
+        self.assertIn("skip  the memory", output)
 
     def test_cases_for_the_gates_that_differ_fail(self):
         books = self.books()

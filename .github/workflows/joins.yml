@@ -94,6 +94,12 @@ jobs:
           repository: MarieLynneBlock/circulus-magicus
           path: books/circulus-magicus
           ref: ${{ github.repository == 'MarieLynneBlock/circulus-magicus' && github.sha || steps.pairs.outputs.circulus-magicus || 'main' }}
+      # Optional for Catena: with it, the memory is checked too.
+      - uses: actions/checkout@v4
+        with:
+          repository: MarieLynneBlock/ars-memoriae
+          path: books/ars-memoriae
+          ref: ${{ github.repository == 'MarieLynneBlock/ars-memoriae' && github.sha || steps.pairs.outputs.ars-memoriae || 'main' }}
       # Not tools of the loop, but they hold copies of the shared rules too.
       - uses: actions/checkout@v4
         with:
