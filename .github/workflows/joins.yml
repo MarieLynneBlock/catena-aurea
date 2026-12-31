@@ -82,6 +82,12 @@ jobs:
           repository: MarieLynneBlock/grammatica-arcana
           path: books/grammatica-arcana
           ref: ${{ github.repository == 'MarieLynneBlock/grammatica-arcana' && github.sha || steps.pairs.outputs.grammatica-arcana || 'main' }}
+      # Optional for Catena: with it, the id is checked too.
+      - uses: actions/checkout@v4
+        with:
+          repository: MarieLynneBlock/acta-agentium
+          path: books/acta-agentium
+          ref: ${{ github.repository == 'MarieLynneBlock/acta-agentium' && github.sha || steps.pairs.outputs.acta-agentium || 'main' }}
       # Not tools of the loop, but they hold copies of the shared rules too.
       - uses: actions/checkout@v4
         with:

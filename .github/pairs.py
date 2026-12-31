@@ -14,9 +14,9 @@ import urllib.request
 
 OWNER = "MarieLynneBlock"
 BOOKS = [  # every book that joins.yml fetches
-    "bibliotheca", "catena-aurea", "clavis-sigillata", "familiaris", "grammatica-arcana",
-    "homunculus", "lapis-lydius", "liber-paenitentialis", "malleus-daemonum",
-    "probatio-diabolica",
+    "acta-agentium", "bibliotheca", "catena-aurea", "clavis-sigillata", "familiaris",
+    "grammatica-arcana", "homunculus", "lapis-lydius", "liber-paenitentialis",
+    "malleus-daemonum", "probatio-diabolica",
 ]
 
 

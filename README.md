@@ -47,6 +47,11 @@ uv run -m unittest discover tests
    The confession then names the run and both retests by the ids that their logs gave them.
 7. Liber refuses a retest on another scene.
 
+**The id.** Only if `acta-agentium` is there. After the chain, Catena plants a secret in a
+copy of the log. Acta must write a log to share that has every step and not the secret, and
+must find the logs, the verdicts, the letter, the receipt and the confession by the id of
+the run, and nothing else.
+
 **The job.** Catena writes a small job of its own, and takes two scripted runs of it
 through the tools:
 
@@ -62,7 +67,8 @@ Probatio judges a scripted run of each, and Grammatica counts the verdicts.
 a broken join. Catena checks that:
 
 - Probatio's `homunculus.py` is the same as the original;
-- the example run in Clavis and in Liber is the same as the one here;
+- the example run in Clavis, in Liber and, if it is there, in Acta is the same as the one
+  here;
 - the agent files for the tests, in `tests/agent-files`, are the same in Homunculus and
   in Malleus, the two books that read agent files;
 - the shared part of the rules for commits, branches and pull requests is the same in
@@ -86,6 +92,7 @@ A step that the next ones need stops its part. The other parts still run.
 | Liber | `liber-paenitentialis` | `confess --confessions --json` and `absolve --json`, with their `liber-result-1` result, and the record in a confession |
 | Malleus | `malleus-daemonum` | `compare --json`, and its `malleus-report-1` result |
 | Lapis | `lapis-lydius` | `prepare --json` and `judge --json`, with their `lapis-result-1` result, a job in the `lapis-job-1` form, and the `verdict-2` fields of `verdict.json` |
+| Acta | `acta-agentium` | `write --json` and `find --in --json`, with their `acta-result-1` result, and the `acta-log-1` file. Optional |
 | Homunculus | `homunculus` | Only as the original of Probatio's copy |
 | Grammatica | `grammatica-arcana` | `prepare --trials` and `summary --runs`, which reads the `provenance` in Probatio's verdicts. Optional |
 
@@ -117,7 +124,8 @@ request is merged. A pair that was closed, has conflicts or comes from a fork fa
 check. After a change to the text, run the check again. Merge the two shortly after each
 other: until both are in, `main` does not fit together.
 
-`grammatica-arcana` is fetched there too, so the wordings are checked as well.
+`grammatica-arcana` and `acta-agentium` are fetched there too, so the wordings and the id
+are checked as well.
 
 ## Limits
 

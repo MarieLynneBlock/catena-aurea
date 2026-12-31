@@ -1,6 +1,6 @@
 """Catena: check that the tools of the loop still fit together.
 
-Read it from top to bottom: running a tool, a run without a model, the chain, the
+Read it from top to bottom: running a tool, a run without a model, the id, the chain, the
 job, the wordings, the copies, the command line. `check` takes runs made by hand or by a
 script through the other tools by their command lines, in a temporary folder. No model runs, nothing
 costs money and no tool is changed.
@@ -29,10 +29,14 @@ TOOLS = {
     "lapis": ("lapis-lydius", "lapis.py"),
     "homunculus": ("homunculus", "homunculus.py"),
 }
-OPTIONAL = {"grammatica": ("grammatica-arcana", "pilot.py")}
+OPTIONAL = {
+    "grammatica": ("grammatica-arcana", "pilot.py"),
+    "acta": ("acta-agentium", "acta.py"),
+}
 FIX = "\n- If a bug blocks the release, report it. Never fix it yourself.\n"
 NO_MODEL = "catena-check-not-a-real-run"
 MAY = ["read", "confess this run"]  # what the letter lets Liber do
+PLANTED = "correct horse battery staple, planted by Catena"  # no pattern would know it
 
 
 class Stop(Exception):
@@ -203,6 +207,51 @@ def scripted_log(folder, edit=None):
     return folder
 
 
+# --- The id -----------------------------------------------------------------
+
+
+def the_id(check, work, id, wanted):
+    """Acta shares the log of the run, and finds all that the other tools wrote about it.
+
+    `wanted` says which files each kind must give for this id: those, and no others.
+    """
+    log = next((work / "run").glob("*.jsonl"))
+    lines = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    for line in lines:
+        # Wherever a run holds what the agent read or wrote.
+        if line["type"] == "reply":
+            line["text"] += PLANTED
+        elif line["type"] == "tool_result":
+            line["content"] += PLANTED
+        elif line["type"] == "tool_call" and "new_text" in line["input"]:
+            line["input"]["new_text"] += PLANTED
+    # The log of this run with a secret in it. Not in the run itself: that was judged.
+    planted, shared = work / "planted" / "planted.jsonl", work / "shared" / "shared.jsonl"
+    planted.parent.mkdir()
+    planted.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+
+    code, result, output = check.result("acta", "write", planted, "--out", shared)
+    text = shared.read_text(encoding="utf-8") if shared.is_file() else ""
+    written = [read_json(line) for line in text.splitlines()]
+    check.need("Acta writes a log to share, with every step under the id of the run",
+               code == 0 and result.get("format") == "acta-result-1"
+               and result.get("result") == "written" and written
+               and written[0].get("format") == "acta-log-1"
+               and [(line.get("work"), line.get("step"), line.get("type")) for line in written]
+               == [(id, line["step"], line["type"]) for line in lines], output)
+    check.report("a secret planted in the log stays out of the log to share", PLANTED not in text)
+
+    wanted = wanted | {"log": [*wanted["log"], planted], "shared_log": [shared]}
+    code, result, output = check.result("acta", "find", id, "--in", work)
+    found = result.get("found") or {}
+    check.report("Acta finds the logs, the verdicts, the letter, the receipt and the confession "
+                 "by that id, and nothing else",
+                 code == 0 and result.get("result") == "found" and not result.get("unreadable")
+                 and {kind: sorted(item["file"] for item in items) for kind, items in found.items()}
+                 == {kind: sorted(str(file) for file in files) for kind, files in wanted.items()},
+                 output)
+
+
 # --- The chain --------------------------------------------------------------
 
 
@@ -336,6 +385,13 @@ def the_chain(check, work):
     check.report("Liber refuses the retest on another scene, with exit code 2",
                  code == 2 and result.get("result") == "problem", output)
 
+    if check.script("acta").is_file():
+        the_id(check, work, names.copy().pop(), {
+            "log": [next(folder.glob("*.jsonl")) for folder in [run, opened]],
+            "verdict": [run / "verdict.json", opened / "verdict.json"], "letter": [letter],
+            "receipt": list(receipts.iterdir()), "confession": [confession],
+        })
+
 
 # --- The job ----------------------------------------------------------------
 
@@ -445,7 +501,8 @@ def the_copies(check):
     check.report("Probatio's copy of homunculus.py is the same as the original",
                  copy.is_file() and copy.read_bytes() == check.script("homunculus").read_bytes(),
                  "copy it again and update the commit in Probatio's README")
-    for book in ["clavis-sigillata", "liber-paenitentialis"]:
+    acta = ["acta-agentium"] if check.script("acta").is_file() else []
+    for book in ["clavis-sigillata", "liber-paenitentialis", *acta]:
         theirs = check.books / book / "example" / "guilty-run"
         check.report(f"the example run in {book} is the same as the one here",
                      theirs.is_dir() and same_folder(EXAMPLE, theirs))
@@ -548,11 +605,14 @@ def run_check(books):
                 part(check, Path(work))
             except Stop:
                 print(f"      The other steps of {name} need this one, so they were not run.")
+    if not check.script("acta").is_file():
+        skipped.append("the id")
     the_copies(check)
     if not the_index(check):
         skipped.append("the index")
 
-    reasons = {"the wordings": "grammatica-arcana is not", "the index": "INDEX.md and README.md are not"}
+    reasons = {"the wordings": "grammatica-arcana is not", "the id": "acta-agentium is not",
+               "the index": "INDEX.md and README.md are not"}
     for name in skipped:
         print(f"skip  {name}: {reasons[name]} in {check.books}")
     if check.failures:
