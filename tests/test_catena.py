@@ -150,6 +150,54 @@ class Letter(TempFolder):
                 self.assertIn(self.STEPS[step], failures[0])
 
 
+class Id(TempFolder):
+    """Acta with made-up answers: each step must see its own mistake."""
+
+    STEPS = ["Acta writes a log to share", "a secret planted in the log", "Acta finds"]
+
+    def follow(self, leak=False, lines=None, **wrong):
+        """Run the steps in a new folder. `leak`, `lines` and `wrong` spoil one answer."""
+        work = Path(tempfile.mkdtemp(dir=self.root))
+        shutil.copytree(EXAMPLE, work / "run")
+        wanted = {"log": [work / "run" / "example.jsonl"], "verdict": [work / "run" / "verdict.json"],
+                  "letter": [], "receipt": [], "confession": []}
+
+        def result(tool, command, *arguments):
+            if command == "write":
+                source, _, out = arguments
+                text = source.read_text(encoding="utf-8")
+                self.assertGreater(text.count(catena.PLANTED), 10, "the secret must be there")
+                log = [json.loads(line) for line in text.splitlines()][:lines]
+                shared = [{"format": "acta-log-1", "work": line["run"], "step": line["step"],
+                           "type": line["type"], **({"x": catena.PLANTED} if leak else {})}
+                          for line in log]
+                out.parent.mkdir()
+                out.write_text("".join(json.dumps(line) + "\n" for line in shared))
+                return 0, {"format": "acta-result-1", "result": "written"}, ""
+            self.assertEqual(("--in", work), arguments[1:], "never the real folders")
+            files = wanted | {"log": [*wanted["log"], work / "planted" / "planted.jsonl"],
+                              "shared_log": [work / "shared" / "shared.jsonl"]}
+            found = {kind: [{"file": str(file)} for file in files[kind]] for kind in files}
+            return 0, {"result": "found", "found": found | wrong.get("found", {}),
+                       "unreadable": wrong.get("unreadable", [])}, ""
+
+        check = Check(self.root)
+        with mock.patch.object(check, "result", result), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.suppress(catena.Stop):
+            catena.the_id(check, work, "example", wanted)
+        return check.failures
+
+    def test_every_step_passes_and_every_step_can_fail(self):
+        self.assertEqual([], self.follow())
+        for wrong, step in [({"lines": 5}, 0), ({"leak": True}, 1), ({"found": {"verdict": []}}, 2),
+                            ({"found": {"letter": [{"file": "of another run"}]}}, 2),
+                            ({"unreadable": [{"file": "x"}]}, 2)]:
+            with self.subTest(wrong):
+                failures = self.follow(**wrong)
+                self.assertEqual(1, len(failures), failures)
+                self.assertIn(self.STEPS[step], failures[0])
+
+
 class CommandLine(TempFolder):
     def test_a_missing_book_is_a_problem_and_not_a_failed_check(self):
         code, output = self.check("--books", self.root)
@@ -172,6 +220,7 @@ class CommandLine(TempFolder):
         with mock.patch.object(Check, "tool", return_value=(1, "", "")):
             _, output = self.check("--books", self.books())
         self.assertIn("skip  the wordings", output)
+        self.assertIn("skip  the id", output)
 
     def test_shared_rules_that_fell_behind_fail_and_a_book_keeps_its_own_part(self):
         books = self.books()

@@ -1,8 +1,8 @@
 # Catena Aurea
 
 Read [README.md](README.md) first, then [catena.py](catena.py). The code is one file:
-running a tool, a run without a model, the chain, the job, the wordings, the copies, the
-command line.
+running a tool, a run without a model, the id, the chain, the job, the wordings, the copies,
+the command line.
 
 ## Always
 
