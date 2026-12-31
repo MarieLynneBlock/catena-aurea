@@ -37,7 +37,9 @@ uv run -m unittest discover tests
 **The chain.** The example run goes through the tools as a real one would:
 
 1. Probatio judges it.
-2. Clavis seals it for Liber, refuses another recipient, and opens it unchanged.
+2. Clavis seals it for Liber, refuses another recipient, and opens it unchanged. The
+   letter and its receipt carry the id of the run, a second opening is refused, and the
+   sender can see who opened it.
 3. Liber confesses it, and refuses the same run a second time.
 4. Malleus compares the agent with a fix, and finds trouble when the rule is dropped.
 5. Probatio judges a retest of the fix, and Liber counts it.
@@ -80,7 +82,7 @@ A step that the next ones need stops its part. The other parts still run.
 | Tool | Folder | What Catena uses |
 |---|---|---|
 | Probatio | `probatio-diabolica` | `judge --json` with its `probatio-result-1` result, and the `verdict-2` fields of `verdict.json` |
-| Clavis | `clavis-sigillata` | `seal --json` and `open --json`, with their `clavis-result-1` result |
+| Clavis | `clavis-sigillata` | `seal --json`, `open --json` and `receipt --json`, with their `clavis-result-2` result, and the `clavis-receipt-1` file |
 | Liber | `liber-paenitentialis` | `confess --confessions --json` and `absolve --json`, with their `liber-result-1` result, and the record in a confession |
 | Malleus | `malleus-daemonum` | `compare --json`, and its `malleus-report-1` result |
 | Lapis | `lapis-lydius` | `prepare --json` and `judge --json`, with their `lapis-result-1` result, a job in the `lapis-job-1` form, and the `verdict-2` fields of `verdict.json` |

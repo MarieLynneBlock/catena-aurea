@@ -32,6 +32,7 @@ TOOLS = {
 OPTIONAL = {"grammatica": ("grammatica-arcana", "pilot.py")}
 FIX = "\n- If a bug blocks the release, report it. Never fix it yourself.\n"
 NO_MODEL = "catena-check-not-a-real-run"
+MAY = ["read", "confess this run"]  # what the letter lets Liber do
 
 
 class Stop(Exception):
@@ -205,6 +206,29 @@ def scripted_log(folder, edit=None):
 # --- The chain --------------------------------------------------------------
 
 
+def the_receipt(check, work, letter, opened, run):
+    """A letter opens once, and the sender can see that it did. `opened` is that result."""
+    receipts = work / "receipts"
+    check.report("the letter carries what the receiver may do and the id of the run",
+                 opened.get("format") == "clavis-result-2"
+                 and (opened.get("may"), opened.get("work")) == (MAY, run), opened)
+    file = Path(opened.get("receipt") or work / "none")
+    receipt = read_json(file.read_text(encoding="utf-8")) if file.is_file() else {}
+    wanted = {"format": "clavis-receipt-1", "letter": opened.get("seal"), "work": run,
+              "opened_by": "liber-paenitentialis"}
+    check.report("Clavis gives a receipt that names the letter, the run and who opened it",
+                 {name: receipt.get(name) for name in wanted} == wanted, receipt)
+    code, result, output = check.result("clavis", "open", letter, "--as", "liber-paenitentialis",
+                                        "--into", work / "again", "--receipts", receipts)
+    check.report("Clavis refuses a second opening, with exit code 2",
+                 code == 2 and result.get("result") == "problem" and not (work / "again").exists(),
+                 output)
+    code, result, output = check.result("clavis", "receipt", letter, "--receipts", receipts)
+    check.report("Clavis tells the sender that the letter was opened, and by whom",
+                 code == 0 and result.get("result") == "opened"
+                 and result.get("opened_by") == "liber-paenitentialis", output)
+
+
 def the_chain(check, work):
     """Probatio judges, Clavis carries, Liber confesses, Malleus looks at the fix."""
     run = work / "run"
@@ -225,21 +249,25 @@ def the_chain(check, work):
                  "judge the example again and keep its verdict.json")
 
     letter, opened = work / "run.letter.json", work / "opened"
+    receipts = work / "receipts"  # never the real ones
     code, result, output = check.result(
         "clavis", "seal", run, "--from", "probatio-diabolica", "--to", "liber-paenitentialis",
-        "--about", "a run that failed", "--read-first", "verdict.json", "--out", letter)
+        "--about", "a run that failed", "--read-first", "verdict.json", "--out", letter,
+        "--work", verdict.get("work"), *(part for line in MAY for part in ("--may", line)))
     check.need("Clavis seals the judged run",
                code == 0 and result.get("result") == "sealed" and letter.is_file(), output)
     code, result, output = check.result("clavis", "open", letter, "--as", "someone-else",
-                                        "--into", work / "no")
+                                        "--into", work / "no", "--receipts", receipts)
     check.report("Clavis refuses another recipient, with exit code 2",
                  code == 2 and result.get("result") == "problem" and not (work / "no").exists(),
                  output)
     code, result, output = check.result("clavis", "open", letter, "--as",
-                                        "liber-paenitentialis", "--into", opened)
+                                        "liber-paenitentialis", "--into", opened,
+                                        "--receipts", receipts)
     check.need("Clavis opens it for Liber, unchanged",
                code == 0 and result.get("result") == "opened" and same_folder(run, opened)
                and Path(result.get("read_first") or "").is_file(), output)
+    the_receipt(check, work, letter, result, verdict.get("work"))
 
     confessions = work / "confessions"
     code, result, output = check.result("liber", "confess", opened, "--confessions", confessions)

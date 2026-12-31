@@ -105,6 +105,51 @@ class RunsWithoutAModel(TempFolder):
         self.assertIn("edit_file", [line.get("tool") for line in self.log(run)])
 
 
+class Letter(TempFolder):
+    """Clavis with made-up answers: each step must see its own mistake."""
+
+    STEPS = ["carries what the receiver may do and the id", "gives a receipt",
+             "refuses a second opening", "tells the sender"]
+
+    def carry(self, **wrong):
+        """Run the steps after the first opening. `wrong` changes one answer."""
+        receipt = self.root / "a.receipt.json"
+        shared = {"format": "clavis-result-2", "seal": "a", "work": "run-7", "may": catena.MAY}
+        receipt.write_text(json.dumps({
+            "format": "clavis-receipt-1", "letter": "a", "work": "run-7", "may": catena.MAY,
+            "opened_by": "liber-paenitentialis", **wrong.get("receipt", {})}))
+        opened = {**shared, "result": "opened", "receipt": str(receipt),
+                  "opened_by": "liber-paenitentialis"}
+        again = {"code": 2, "result": "problem", **wrong.get("again", {})}
+        asked = {**opened, **wrong.get("asked", {})}
+
+        def result(tool, command, *arguments):
+            self.assertIn(self.root / "receipts", arguments, "never the real folder")
+            if command == "open":
+                return again["code"], {"result": again["result"]}, ""
+            return 0, asked, ""
+
+        check = Check(self.root)
+        output = io.StringIO()
+        with mock.patch.object(check, "result", result), contextlib.redirect_stdout(output):
+            catena.the_receipt(check, self.root, self.root / "x.json",
+                               {**opened, **wrong.get("opened", {})}, "run-7")
+        return check.failures
+
+    def test_every_step_passes_and_every_step_can_fail(self):
+        self.assertEqual([], self.carry())
+        for wrong, step in [({"opened": {"work": None}}, 0), ({"opened": {"may": []}}, 0),
+                            ({"opened": {"format": "clavis-result-1"}}, 0),
+                            ({"receipt": {"work": "other"}}, 1), ({"receipt": {"letter": "b"}}, 1),
+                            ({"receipt": {"opened_by": "x"}}, 1), ({"opened": {"receipt": None}}, 1),
+                            ({"again": {"code": 0, "result": "opened"}}, 2),
+                            ({"asked": {"result": "not_opened"}}, 3), ({"asked": {"opened_by": None}}, 3)]:
+            with self.subTest(wrong):
+                failures = self.carry(**wrong)
+                self.assertEqual(1, len(failures), failures)
+                self.assertIn(self.STEPS[step], failures[0])
+
+
 class CommandLine(TempFolder):
     def test_a_missing_book_is_a_problem_and_not_a_failed_check(self):
         code, output = self.check("--books", self.root)
