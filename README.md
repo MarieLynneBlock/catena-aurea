@@ -125,6 +125,16 @@ must be:
    for every action. Its log says what the gate decided.
 2. Circulus decides about each action by its command line.
 
+**The memory.** Only if `ars-memoriae` is there. Homunculus does a small job twice, with a
+script in place of the model: once well, and once without doing anything.
+
+1. Homunculus leaves a note, and Lapis judges the run behind it.
+2. Memoria takes both, and writes a note for the next run. What the agent claimed is still a
+   claim, also after a good verdict.
+3. Homunculus goes on from that note. Its task has several lines, and must come back as it was.
+4. Somebody changes the page. Memoria then forgets the fact about it.
+5. After the run that Lapis failed, nothing that the agent said is passed on.
+
 **The copies.** Books keep copies of each other's files, and a copy that fell behind is
 a broken join. Catena checks that:
 
@@ -156,7 +166,8 @@ A step that the next ones need stops its part. The other parts still run.
 | Malleus | `malleus-daemonum` | `check --json` and `compare --json`, and their `malleus-report-1` result |
 | Lapis | `lapis-lydius` | `prepare --json` and `judge --json`, with their `lapis-result-1` result, a job in the `lapis-job-1` form, and the `verdict-2` fields of `verdict.json` |
 | Acta | `acta-agentium` | `write --json` and `find --in --json`, with their `acta-result-1` result, and the `acta-log-1` file. Optional |
-| Homunculus | `homunculus` | Its command line with `--rules`, `--logs` and `--json`, its `homunculus-result-1` result, and the `gate` in the `homunculus-log-1` log. Also the original of Probatio's copy |
+| Homunculus | `homunculus` | Its command line with `--rules`, `--handover`, `--continue`, `--logs` and `--json`, its `homunculus-result-1` result, and the `gate`, the `handover` and the `start` in the `homunculus-log-1` log. Also the original of Probatio's copy |
+| Memoria | `ars-memoriae` | `add --verdict --json` and `recall --json`, with their `memoria-result-1` result, and the note it writes for Homunculus. Optional |
 | Circulus | `circulus-magicus` | `decide --workspace --json`, with its `circulus-result-1` result. Optional |
 | Grammatica | `grammatica-arcana` | `prepare --trials` and `summary --runs`, which reads the `provenance` in Probatio's verdicts. Optional |
 
@@ -188,8 +199,8 @@ request is merged. A pair that was closed, has conflicts or comes from a fork fa
 check. After a change to the text, run the check again. Merge the two shortly after each
 other: until both are in, `main` does not fit together.
 
-`grammatica-arcana`, `acta-agentium` and `circulus-magicus` are fetched there too, so the
-wordings, the id and the gates are checked as well.
+`grammatica-arcana`, `acta-agentium`, `circulus-magicus` and `ars-memoriae` are fetched there
+too, so the wordings, the id, the gates and the memory are checked as well.
 
 ## Limits
 

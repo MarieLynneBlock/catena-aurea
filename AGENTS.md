@@ -2,7 +2,7 @@
 
 Read [README.md](README.md) first, then [catena.py](catena.py). The code is one file:
 running a tool, the chain itself, a run without a model, the id, the chain, the job, the whole,
-the wordings, the gates, the copies, the command line.
+the wordings, the gates, the memory, the copies, the command line.
 
 ## Always
 
@@ -20,8 +20,8 @@ the wordings, the gates, the copies, the command line.
 - Rely on a tool's named formats and exit codes, not on the text it prints for people.
   Where a step still reads such text, say so in a comment.
 - No run with a real model. This book costs nothing to run. Ask before that changes.
-- The gates run the loop of Homunculus with a script on this computer in place of the model.
-  Keep the made-up address and key there: without them it could reach a real one.
+- The gates and the memory run the loop of Homunculus with a script on this computer in place
+  of the model. Keep the made-up address and key there: without them it could reach a real one.
 - `example/guilty-run` and every scripted run are made without a model. Never present
   one as a real run, and never count one.
 - Never say that the loop works, or that an agent is safe. Say that the tools fit

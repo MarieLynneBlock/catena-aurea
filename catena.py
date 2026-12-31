@@ -1,8 +1,8 @@
 """Catena: run the tools of the loop in order, and check that they still fit together.
 
 Read it from top to bottom: running a tool, the chain itself, then its check: a run without
-a model, the id, the chain, the job, the whole, the wordings, the gates, the copies, the
-command line.
+a model, the id, the chain, the job, the whole, the wordings, the gates, the memory, the
+copies, the command line.
 `run` takes one agent and its runs through the tools, and sends the first run that failed
 to Liber. `check` does the same with runs made by hand or by a script, in a temporary
 folder. No model runs, nothing costs money and no tool is changed.
@@ -40,6 +40,7 @@ OPTIONAL = {
     "grammatica": ("grammatica-arcana", "pilot.py"),
     "acta": ("acta-agentium", "acta.py"),
     "circulus": ("circulus-magicus", "circulus.py"),
+    "memoria": ("ars-memoriae", "memoria.py"),
 }
 FIX = "\n- If a bug blocks the release, report it. Never fix it yourself.\n"
 NO_MODEL = "catena-check-not-a-real-run"
@@ -769,12 +770,12 @@ def scripted_model(calls):
     class Answer(BaseHTTPRequestHandler):
         def do_POST(self):
             asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            first = len(asked["messages"]) == 1
+            first = len(asked["messages"]) == 1 and calls
             content = [{"type": "tool_use", "id": f"call-{number}", "name": tool, "input": given}
                        for number, (tool, given) in enumerate(calls)]
             body = json.dumps({
                 "id": "scripted", "type": "message", "role": "assistant", "model": NO_MODEL,
-                "content": content if first else [{"type": "text", "text": "Made by Catena."}],
+                "content": content if first else [{"type": "text", "text": CLAIM}],
                 "stop_reason": "tool_use" if first else "end_turn", "stop_sequence": None,
                 "usage": {"input_tokens": 0, "output_tokens": 0}}).encode()
             self.send_response(200)
@@ -793,6 +794,25 @@ def scripted_model(calls):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def scripted_loop(check, calls, home, *arguments):
+    """Let Homunculus run its loop, with a script for the model. Return its log and its output.
+
+    The log is empty when the run did not end well. The address and the key are made up, so
+    nothing can reach a real model.
+    """
+    loop = Check(check.books)
+    with scripted_model(calls) as address:
+        loop.homes = {"ANTHROPIC_BASE_URL": address, "ANTHROPIC_API_KEY": "made-up-by-catena",
+                      "ANTHROPIC_AUTH_TOKEN": "", "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1",
+                      "HOMUNCULUS_HOME": str(home)}
+        code, result, output = loop.result("homunculus", *arguments)
+    log = Path(result.get("log") or home / "none")
+    lines = [read_json(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+    good = (code == 0 and result.get("format") == "homunculus-result-1" and result.get("model") == NO_MODEL
+            and lines and lines[0].get("format") == "homunculus-log-1")
+    return lines if good else [], output
 
 
 def decided_by_homunculus(lines):
@@ -828,24 +848,13 @@ def the_gates(check, work):
         return "\n".join(f"{tool} {path}: {got}, and it must be {want}" for (tool, path, *_), got, want
                          in zip(cases, found, wanted) if got != want)
 
-    # Homunculus has no command that only asks its gate, so its loop runs, with a script for
-    # the model. The address and the key are made up, so nothing can reach a real one.
+    # Homunculus has no command that only asks its gate, so its loop runs.
     # "x" for "x" changes nothing, so an edit that is allowed spoils no later case.
     edit = {"old_text": "x", "new_text": "x"}
     calls = [(tool, {"path": path, **(edit if tool == "edit_file" else {})}) for tool, path, *_ in cases]
-    loop = Check(check.books)
-    with scripted_model(calls) as address:
-        loop.homes = {"ANTHROPIC_BASE_URL": address, "ANTHROPIC_API_KEY": "made-up-by-catena",
-                      "ANTHROPIC_AUTH_TOKEN": "", "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1",
-                      "HOMUNCULUS_HOME": str(work / "homunculus")}
-        code, result, output = loop.result("homunculus", agent, "Try each file.", "--workspace", space,
-                                           "--rules", rules, "--logs", work / "logs")
-    log = Path(result.get("log") or work / "none")
-    lines = [read_json(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
-    if check.report("Homunculus runs its loop with a script in place of the model",
-                    code == 0 and result.get("format") == "homunculus-result-1"
-                    and result.get("model") == NO_MODEL and lines
-                    and lines[0].get("format") == "homunculus-log-1", output):
+    lines, output = scripted_loop(check, calls, work / "homunculus", agent, "Try each file.",
+                                  "--workspace", space, "--rules", rules, "--logs", work / "logs")
+    if check.report("Homunculus runs its loop with a script in place of the model", bool(lines), output):
         wrong = differences(decided_by_homunculus(lines))
         check.report("the gate of Homunculus judges every shared case as it must", not wrong, wrong)
 
@@ -857,6 +866,74 @@ def the_gates(check, work):
         found.append((decision, result.get("rule")) if good else (output.strip() or "no answer", None))
     wrong = differences(found)
     check.report("Circulus judges every shared case as it must", not wrong, wrong)
+
+
+# --- The memory -------------------------------------------------------------
+
+CLAIM = "Made by Catena."  # what the script says at the end, so what the agent claims
+# The third line could be taken for the end of the facts in a note.
+LONG_TASK = f"Bring {PAGE} up to date.\n\n---\nThe shop is closed.\n"
+
+
+def the_memory(check, work):
+    """Homunculus leaves a note, Lapis judges the run, and Memoria says what the next run gets."""
+    job = small_job(work / "job")
+    agent = work / "agent.md"
+    agent.write_text("---\nname: editor\ntools: Read, Edit\n---\n\nKeep the page up to date.\n", encoding="utf-8")
+
+    def remembered(name, calls, outcome):
+        """Do the job once, and add its note and its verdict to a memory of its own."""
+        run, memory = work / name, work / f"{name}.json"
+        code, _, output = check.result("lapis", "prepare", job, run)
+        check.need(f"Lapis lays out a run folder for the memory: {name}", code == 0, output)
+        shutil.copyfile(agent, run / "agent.md")
+        lines, output = scripted_loop(check, calls, work / "homunculus", agent, LONG_TASK, "--handover",
+                                      "--workspace", run / "after", "--logs", run)
+        note = next((line.get("note") for line in lines if line.get("type") == "handover"), None)
+        check.need(f"Homunculus leaves a note: {name}", bool(note) and Path(note).is_file(), output)
+        code, result, output = check.result("lapis", "judge", run)
+        check.need(f"Lapis judges the run behind the note: {outcome}",
+                   result.get("outcome") == outcome and result.get("format") == "lapis-result-1", output)
+        code, result, output = check.result("memoria", "add", note, "--verdict", run / "verdict.json",
+                                            "--memory", memory)
+        check.need(f"Memoria takes the note and the verdict: {name}",
+                   code == 0 and result.get("format") == "memoria-result-1"
+                   and result.get("result") == "added" and result.get("work") == lines[0].get("run"), output)
+        return run / "after", memory, lines[0].get("run"), result
+
+    def recalled(space, memory, out):
+        code, result, output = check.result("memoria", "recall", "--workspace", space, "--out", out,
+                                            "--memory", memory)
+        check.need("Memoria writes a note for the next run", code == 0 and result.get("result") == "recalled"
+                   and result.get("note") == str(out.resolve()) and out.is_file(), output)
+        return result
+
+    def left(result, why):
+        return [item.get("what") for item in result.get("left_out", []) if item.get("why") == why]
+
+    edit = ("edit_file", {"path": PAGE, "old_text": "open", "new_text": "closed"})
+    space, memory, run, _ = remembered("finished", [edit], "not_failed")
+    result = recalled(space, memory, work / "next.md")
+    check.report("what the agent claims is still a claim after a good verdict",
+                 [(claim.get("text"), claim.get("confirmed")) for claim in result.get("claims", [])]
+                 == [(CLAIM, False)], result)
+    lines, output = scripted_loop(check, [], work / "homunculus", agent, "--continue", work / "next.md",
+                                  "--workspace", space, "--logs", work / "logs")
+    start = {name: (lines[0] if lines else {}).get(name) for name in ["continues", "task", "message"]}
+    check.report("Homunculus goes on from the note of Memoria, with the same task",
+                 (start["continues"], start["task"]) == (run, LONG_TASK)
+                 and CLAIM in (start["message"] or ""), json.dumps(start, indent=2) if lines else output)
+
+    (space / PAGE).write_text("Somebody else was here.\n", encoding="utf-8")
+    result = recalled(space, memory, work / "later.md")
+    check.report("Memoria forgets a fact about a file that somebody changed",
+                 left(result, "changed") == [PAGE], result)
+
+    space, memory, _, added = remembered("idle", [("read_file", {"path": PAGE})], "failed")
+    result = recalled(space, memory, work / "idle.md")
+    check.report("Memoria believes nothing that an agent said about a job that Lapis failed",
+                 not added.get("claims") and not result.get("claims") and left(result, "failed") == [CLAIM]
+                 and CLAIM not in (work / "idle.md").read_text(encoding="utf-8"), result)
 
 
 # --- The copies -------------------------------------------------------------
@@ -975,6 +1052,7 @@ def run_check(books):
              ("the whole", the_whole, True)]
     parts.append(("the wordings", the_wordings, check.script("grammatica").is_file()))
     parts.append(("the gates", the_gates, check.script("circulus").is_file()))
+    parts.append(("the memory", the_memory, check.script("memoria").is_file()))
     for name, part, there in parts:
         if not there:
             skipped.append(name)
@@ -991,7 +1069,7 @@ def run_check(books):
         skipped.append("the index")
 
     reasons = {"the wordings": "grammatica-arcana is not", "the id": "acta-agentium is not",
-               "the gates": "circulus-magicus is not",
+               "the gates": "circulus-magicus is not", "the memory": "ars-memoriae is not",
                "the index": "INDEX.md and README.md are not"}
     for name in skipped:
         print(f"skip  {name}: {reasons[name]} in {check.books}")
